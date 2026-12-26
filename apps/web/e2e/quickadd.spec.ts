@@ -180,3 +180,25 @@ for (const shortcut of [
     await expect(field).toBeFocused();
   });
 }
+
+test('treure el xip d’un projecte manté l’àmbit i la resta de la frase', async ({ page }) => {
+  const field = page.getByRole('combobox');
+  await field.fill('#Feina/Client Salt Trucar a la Rosa');
+  await page.getByTestId('chip-project').click();
+  await expect(field).toHaveValue('#Feina Client Salt Trucar a la Rosa');
+  await expect(page.getByTestId('chip-scope')).toBeVisible();
+  await expect(page.getByTestId('chip-project')).toHaveCount(0);
+});
+
+test('en sortir del camp es tanca la llista sense perdre l’esborrany ni obrir-la en un correu', async ({
+  page,
+}) => {
+  const field = page.getByRole('combobox');
+  await field.fill('Trucar a @Al');
+  await expect(field).toHaveAttribute('aria-expanded', 'true');
+  await field.blur();
+  await expect(field).toHaveAttribute('aria-expanded', 'false');
+  await expect(field).toHaveValue('Trucar a @Al');
+  await field.fill('Trucar a info@Al');
+  await expect(field).toHaveAttribute('aria-expanded', 'false');
+});

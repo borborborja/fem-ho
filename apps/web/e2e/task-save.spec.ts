@@ -278,3 +278,70 @@ test('compartir respecta el final del dia al perfil i permet recuperar una còpi
   await expect(page.getByTestId('share-copy')).toHaveText('Copiat');
   await expect(page.getByTestId('share-dialog').getByRole('alert')).toHaveCount(0);
 });
+
+test('la tipologia obligatòria es pot triar i autocompletar a totes les entrades', async ({
+  page,
+}) => {
+  const { headers, scopes } = await setup(page, 'tipologia');
+  const scope_id = scopes[0]!.id;
+  const response = await page.request.post('/api/v1/task-types', {
+    headers,
+    data: { scope_id, name: 'Reunió' },
+  });
+  await expect(response).toBeOK();
+  const { id: task_type_id } = (await response.json()) as { id: string };
+  await expect(
+    await page.request.patch(`/api/v1/scopes/${scope_id}/settings`, {
+      headers,
+      data: { task_types_enabled: true, task_type_required: true },
+    }),
+  ).toBeOK();
+
+  const field = page.getByTestId('quick-add-inbox').first().getByRole('combobox');
+  const created = () =>
+    page.waitForResponse(
+      (r) => r.url().endsWith('/api/v1/tasks') && r.request().method() === 'POST',
+    );
+  const save = async (title: string, click: () => Promise<void>) => {
+    const request = created();
+    await click();
+    const response = await request;
+    expect(response.status()).toBe(201);
+    expect(await response.json()).toMatchObject({ scope_id, task_type_id, title });
+  };
+  await page.goto(`/?scopes=${scope_id}`);
+  await field.fill('Preparar el dinar');
+  await field.press('Enter');
+  const picker = page.getByTestId('quick-add-types').getByRole('button', { name: 'Reunió' });
+  await expect(picker).toBeVisible();
+  await expect(field).toHaveValue('Preparar el dinar');
+  await save('Preparar el dinar', () => picker.click());
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue('');
+  await page.getByTestId('full-edit-inbox').click();
+  await page.getByTestId('task-title').fill('Revisar el programa');
+  const type = page.getByTestId('task-type-select');
+  await expect(type).toHaveAttribute('required', '');
+  await page.getByTestId('task-save').click();
+  await expect(type).toBeFocused();
+  await expect(page.getByTestId('task-modal').getByRole('alert')).toContainText(
+    'Tria una tipologia',
+  );
+  await type.selectOption(task_type_id);
+  await save('Revisar el programa', () => page.getByTestId('task-save').click());
+
+  await page.goto(`/calendar?scopes=${scope_id}&date=2027-01-03&view=day`);
+  await field.fill('Visitar el local $reu');
+  await expect(page.getByRole('option', { name: 'Reunió' })).toBeVisible();
+  await field.press('Enter');
+  await expect(field).toHaveValue('Visitar el local $Reunió ');
+  await save('Visitar el local', () => field.press('Enter'));
+
+  await page.goto('/dashboard');
+  const summary = page.getByTestId('dashboard-screen').getByRole('combobox');
+  await summary.fill('Trucar al restaurant');
+  await summary.press('Enter');
+  await page.getByTestId(`quick-add-scope-${scope_id}`).click();
+  await save('Trucar al restaurant', () => picker.click());
+  await expect(summary).toHaveValue('');
+});

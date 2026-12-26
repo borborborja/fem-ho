@@ -23,6 +23,7 @@ data class QuickAddScope(
     val id: String,
     val name: String,
     val projects: List<QuickAddProject> = emptyList(),
+    val taskTypeRequired: Boolean = false,
 )
 
 data class QuickAddPerson(val id: String, val name: String)
@@ -75,6 +76,7 @@ enum class AiMode(val wire: String) {
 enum class QuickAddError(val wire: String) {
     SCOPE_REQUIRED("scope-required"),
     EMPTY_TITLE("empty-title"),
+    TASK_TYPE_REQUIRED("task-type-required"),
 }
 
 data class QuickAddResult(
@@ -383,6 +385,8 @@ private fun parseLine(text: String, context: QuickAddContext): QuickAddResult {
         when {
             scopeId == null -> QuickAddError.SCOPE_REQUIRED
             title.isEmpty() -> QuickAddError.EMPTY_TITLE
+            taskTypeId == null && context.scopes.any { it.id == scopeId && it.taskTypeRequired } ->
+                QuickAddError.TASK_TYPE_REQUIRED
             else -> null
         }
 

@@ -220,3 +220,51 @@ test('la bústia deixa plegar i desplegar un àmbit al calendari', async ({ page
   await group.click();
   await expect(rail).toContainText('Regar els testos');
 });
+
+test('convertir una cita en un àmbit amb tipologia requereix una tria abans de desar', async ({
+  page,
+}) => {
+  const { scope_id, post, headers } = await setup(page, 'tipus');
+  const { id: task_type_id } = await post('task-types', { scope_id, name: 'Visita' });
+  const { id: calendar_id } = await post('calendars', {
+    scope_id,
+    name: 'Feina',
+    origin: 'local',
+    kind: 'events',
+  });
+  await post('events', {
+    calendar_id,
+    summary: 'Inspecció del local',
+    starts_at: '2027-01-11T12:00:00Z',
+    ends_at: '2027-01-11T12:30:00Z',
+  });
+  await expect(
+    await page.request.patch(`/api/v1/scopes/${scope_id}/settings`, {
+      headers,
+      data: { task_types_enabled: true, task_type_required: true },
+    }),
+  ).toBeOK();
+  await page.goto(`/calendar?scopes=${scope_id}&date=2027-01-11&view=day`);
+  const convert = page.getByTestId('inbox-rail').getByRole('button', { name: 'Fer-ne una tasca' });
+  const picker = page.getByTestId('inbox-type-picker');
+  await convert.click();
+  await expect(picker).toContainText('Inspecció del local');
+  await page.keyboard.press('Escape');
+  await expect(picker).toHaveCount(0);
+  await convert.click();
+  const choice = picker.getByRole('button', { name: 'Visita', exact: true });
+  await page.route('**/api/v1/tasks', (route) => route.abort(), { times: 1 });
+  await choice.click();
+  await expect(picker.getByRole('alert')).toBeVisible();
+  const saved = page.waitForResponse(
+    (r) => r.url().endsWith('/api/v1/tasks') && r.request().method() === 'POST',
+  );
+  await choice.click();
+  expect(await (await saved).json()).toMatchObject({
+    scope_id,
+    task_type_id,
+    title: 'Inspecció del local',
+  });
+  await expect(picker).toHaveCount(0);
+  await expect(convert).toHaveCount(0);
+});

@@ -135,6 +135,17 @@ await api('/api/v1/tasks', {
   body: { scope_id: second.scope, title: 'Secondary account fixture' },
 });
 
+const requiredType = await api('/api/v1/task-types', {
+  method: 'POST',
+  token: first.token,
+  body: { scope_id: first.scope, name: 'Site visit' },
+});
+await api(`/api/v1/scopes/${first.scope}/settings`, {
+  method: 'PATCH',
+  token: first.token,
+  body: { task_types_enabled: true, task_type_required: true },
+});
+
 const resource = `http://10.0.2.2:${new URL(origin).port}/mcp`;
 const redirect = `${origin}/oauth-callback`;
 const verifier = randomBytes(32).toString('base64url');
@@ -192,6 +203,7 @@ process.stdout.write(
     password,
     scopeId: first.scope,
     teamScopeId: team.id,
+    requiredTypeId: requiredType.id,
     firstProjectId: firstProject.id,
     secondProjectId: secondProject.id,
     teamProjectId: teamProject.id,

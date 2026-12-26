@@ -150,8 +150,7 @@
     <string name="board_quickadd_placeholder_plain">+ Añadir a {column}…</string>
     <string name="board_quickadd_placeholder_scope">+ Añadir a {column}… #Ámbito</string>
     <string name="board_quickadd_revert">Devolver «{label}» a texto</string>
-    <string name="board_quickadd_scoperequired">Indica el ámbito con #{scopes}</string>
-    <string name="board_quickadd_scoperequiredprefix">Indica el ámbito con #</string>
+    <string name="board_quickadd_scoperequired">Elige un ámbito o escribe su nombre, por ejemplo #{scope}.</string>
     <string name="calendar_addonday">Añadir una tarea este día</string>
     <string name="calendar_day">Diario</string>
     <string name="calendar_empty_day">Sin eventos ni tareas este día.</string>
@@ -323,6 +322,7 @@
     <string name="error_task_ai_settings_conflict">La configuración ha cambiado. Recárgala e inténtalo de nuevo.</string>
     <string name="error_task_ai_unavailable">Revisa el destino en Tareas con IA.</string>
     <string name="error_task_locked">El agente «{agent}» está trabajando en ella ahora mismo. Se desbloqueará sola dentro de {minutes} min.</string>
+    <string name="error_task_type_required">Elige una tipología para crear la tarea.</string>
     <string name="error_text_required">Esto no puede quedar vacío.</string>
     <string name="error_title_required">El título no puede quedar vacío.</string>
     <string name="error_too_many_attempts">Demasiados intentos. Vuelve a probar dentro de {seconds} segundos.</string>
@@ -1167,6 +1167,7 @@
     <string name="task_newlabel_placeholder">Nombre de la etiqueta</string>
     <string name="task_newsubtask">+ Añadir subtarea…</string>
     <string name="task_noproject">Espacio general</string>
+    <string name="task_picktype">Elige una tipología</string>
     <string name="task_project">Proyecto</string>
     <string name="task_project_client">Cliente</string>
     <string name="task_recurrence">Repetición</string>
@@ -1188,6 +1189,7 @@
     <string name="task_titleedithint">Mantén pulsado el título y suelta para editarlo · F2 con el teclado</string>
     <string name="task_titleeditkeys">Intro para guardar · Escape para cancelar</string>
     <string name="task_titlerequired">El título no puede estar vacío.</string>
+    <string name="task_typeunavailable">No hay ninguna tipología disponible. Revisa la conexión y los ajustes del ámbito.</string>
     <string name="tokens_aiowned">Credencial de IA de «{name}»</string>
     <string name="tokens_aiownedgo">Ir al agente</string>
     <string name="tokens_aiownedhelp">Las credenciales de IA se crean y se revocan en Usuario IA, donde también se dice qué ámbitos lleva cada agente.</string>

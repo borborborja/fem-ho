@@ -35,7 +35,7 @@ import { SearchScreen } from '../screens/SearchScreen.js';
 import { WelcomeScreen } from '../screens/WelcomeScreen.js';
 import type { TaskModalProps } from '../screens/TaskModal.js';
 import { ShareTaskDialog } from '../screens/ShareTaskDialog.js';
-import { BoardSyncProvider } from '../sync/board-sync.js';
+import { BoardSyncProvider, useBoardQuery } from '../sync/board-sync.js';
 import { PomodoroPanel } from '../pomodoro/PomodoroPanel.js';
 import { PomodoroProvider } from '../pomodoro/PomodoroProvider.js';
 
@@ -245,9 +245,10 @@ function AppShell() {
    * allà, i sense això el Registre no apareixia ni desapareixia del menú fins a un
    * refresc complert de la pàgina.
    */
-  const timeTracking = useApi<ScopeSettingsPage>('/api/v1/scopes/settings', [
-    route.path === '/settings',
-  ]);
+  const timeTracking = useBoardQuery<ScopeSettingsPage>(
+    '/api/v1/scopes/settings',
+    Number(route.path === '/settings'),
+  );
   const ambRegistre = (timeTracking.data?.data ?? [])
     .filter((row) => row.time_tracking)
     .map((row) => row.scope_id);
@@ -590,6 +591,7 @@ function AppShell() {
             />
           ) : route.path === '/dashboard' ? (
             <DashboardScreen
+              scopeSettings={timeTracking.data?.data ?? []}
               reloadKey={reloadKey}
               onOpenTask={setOpenTask}
               onNewTask={() =>
@@ -605,6 +607,7 @@ function AppShell() {
             />
           ) : view === 'calendar' ? (
             <CalendarScreen
+              scopeSettings={timeTracking.data?.data ?? []}
               onListsChanged={pinned.reload}
               projectIds={projectIds}
               reloadKey={reloadKey}
@@ -622,6 +625,7 @@ function AppShell() {
             />
           ) : (
             <BoardScreen
+              scopeSettings={timeTracking.data?.data ?? []}
               onListsChanged={pinned.reload}
               reloadKey={reloadKey}
               activeScopeIds={activeScopeIds}

@@ -26,7 +26,7 @@ import {
   weekdayNames,
 } from '@fem-ho/contracts';
 import { DayView, MonthView, WeekView, useIsMobile } from '@fem-ho/design-system/femho';
-import { generatePosition, type QuickAddContext } from '@fem-ho/contracts';
+import { generatePosition } from '@fem-ho/contracts';
 import { api, failureText } from '../app/api.js';
 import { v7 as uuidv7 } from 'uuid';
 import { useSession, useSessionData } from '../app/session.js';
@@ -35,7 +35,14 @@ import { loadTaskPages } from '../app/task-pages.js';
 import { useToasts } from '../app/toasts.js';
 import { useApi } from '../app/useApi.js';
 import { useRouter } from '../app/router.js';
-import type { Calendar, EventOccurrence, Inbox, InboxMail } from '../app/types.js';
+import { useQuickAddContext } from '../board/useQuickAddContext.js';
+import type {
+  ScopeSettingsPage,
+  Calendar,
+  EventOccurrence,
+  Inbox,
+  InboxMail,
+} from '../app/types.js';
 import { useColumnGroups, useInboxActions } from '../board/useInboxActions.js';
 import { InboxRail } from '../board/InboxRail.js';
 import { ColumnQuickAdd } from '../board/ColumnQuickAdd.js';
@@ -74,6 +81,7 @@ function weekStartOf(date: Date, start: 0 | 1): Date {
 }
 
 export interface CalendarScreenProps {
+  scopeSettings: ScopeSettingsPage['data'];
   activeScopeIds: string[];
   projectIds: string[];
   reloadKey: number;
@@ -90,6 +98,7 @@ export interface CalendarScreenProps {
 }
 
 export function CalendarScreen({
+  scopeSettings,
   activeScopeIds,
   projectIds,
   reloadKey,
@@ -97,7 +106,7 @@ export function CalendarScreen({
   onOpenTask,
   onNewTask,
 }: CalendarScreenProps) {
-  const { scopes, projects, people, settings, profile } = useSessionData();
+  const { scopes, projects, settings, profile } = useSessionData();
   const { notify } = useToasts();
   const reportFailure = (error: unknown) => notify(failureText(error), { tone: 'error' });
   const { visible: projectVisible, defaultFor } = useMemo(
@@ -453,7 +462,8 @@ export function CalendarScreen({
 
   const openMail = mailByDay.find(({ item }) => `mail:${item.id}` === opened)?.item;
   const { collapsed, toggleGroup } = useColumnGroups();
-  const inboxActions = useInboxActions(timezone, defaultFor, () => {
+  const { context: contextRapid } = useQuickAddContext(scopeSettings, activeScopeIds);
+  const inboxActions = useInboxActions(timezone, defaultFor, contextRapid, () => {
     inbox.reload();
     mail.reload();
     events.reload();
@@ -503,6 +513,7 @@ export function CalendarScreen({
           ...(dueDate === null ? {} : { due_date: dueDate }),
           assignee_ids: input.assigneeIds.length > 0 ? input.assigneeIds : undefined,
           ai_mode: input.aiMode,
+          task_type_id: input.taskTypeId ?? undefined,
         })
         .then(() => {
           inbox.reload();
@@ -510,30 +521,6 @@ export function CalendarScreen({
           tasques.reload();
         }),
     [inbox, events, tasques, defaultFor],
-  );
-
-  /**
-   * El context de l'afegida ràpida, **el mateix que al tauler**.
-   *
-   * Els projectes hi han de ser: `#Àmbit/Projecte` és una de les dues formes que el parser
-   * entén, i un context sense projectes faria que al calendari la mateixa sintaxi que
-   * funciona al tauler no encaminés enlloc.
-   */
-  const contextRapid = useMemo<QuickAddContext>(
-    () => ({
-      scopes: scopes
-        .filter((scope) => activeScopeIds.includes(scope.id))
-        .map((scope) => ({
-          id: scope.id,
-          name: scope.name,
-          projects: projects
-            .filter((project) => project.scope_id === scope.id)
-            .map((project) => ({ id: project.id, name: project.name })),
-        })),
-      people,
-      activeScopeIds,
-    }),
-    [scopes, projects, people, activeScopeIds],
   );
 
   const rail = (
@@ -952,6 +939,7 @@ export function CalendarScreen({
     <div data-testid="calendar-screen" className="calendar-layout" data-rail={position}>
       {calendar}
       {rail}
+      {inboxActions.typePicker}
     </div>
   );
 }

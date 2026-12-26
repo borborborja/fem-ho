@@ -221,7 +221,7 @@ export function NewChecklistDialog({
                     onChange={(event) => setTaskType(event.target.value)}
                   >
                     <option value="" disabled={required}>
-                      {t('stats.noType')}
+                      {required ? t('task.pickType') : t('stats.noType')}
                     </option>
                     {scopeTypes.map((item) => (
                       <option key={item.id} value={item.id}>
@@ -230,6 +230,11 @@ export function NewChecklistDialog({
                     ))}
                   </select>
                 </label>
+              )}
+              {!existing && required && !types.loading && !types.error && !scopeTypes.length && (
+                <div role="alert" className="task-error">
+                  {t('task.typeUnavailable')}
+                </div>
               )}
               {existing && scopeId && (
                 <>

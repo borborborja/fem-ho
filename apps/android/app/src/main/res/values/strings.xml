@@ -150,8 +150,7 @@
     <string name="board_quickadd_placeholder_plain">+ Afegir a {column}…</string>
     <string name="board_quickadd_placeholder_scope">+ Afegir a {column}… #Àmbit</string>
     <string name="board_quickadd_revert">Tornar «{label}» a text</string>
-    <string name="board_quickadd_scoperequired">Indica l\'àmbit amb #{scopes}</string>
-    <string name="board_quickadd_scoperequiredprefix">Indica l\'àmbit amb #</string>
+    <string name="board_quickadd_scoperequired">Tria un àmbit o escriu-ne el nom, com ara #{scope}.</string>
     <string name="calendar_addonday">Afegir una tasca aquest dia</string>
     <string name="calendar_day">Diari</string>
     <string name="calendar_empty_day">Sense esdeveniments ni tasques aquest dia.</string>
@@ -323,6 +322,7 @@
     <string name="error_task_ai_settings_conflict">La configuració ha canviat. Recarrega-la i torna-ho a provar.</string>
     <string name="error_task_ai_unavailable">Revisa la destinació a Tasques amb IA.</string>
     <string name="error_task_locked">L\'agent «{agent}» hi està treballant ara mateix. Es desbloquejarà sola d\'aquí a {minutes} min.</string>
+    <string name="error_task_type_required">Tria una tipologia per crear la tasca.</string>
     <string name="error_text_required">Això no pot quedar buit.</string>
     <string name="error_title_required">El títol no pot quedar buit.</string>
     <string name="error_too_many_attempts">Massa intents. Torna-ho a provar d\'aquí a {seconds} segons.</string>
@@ -1167,6 +1167,7 @@
     <string name="task_newlabel_placeholder">Nom de l’etiqueta</string>
     <string name="task_newsubtask">+ Afegir subtasca…</string>
     <string name="task_noproject">Espai general</string>
+    <string name="task_picktype">Tria una tipologia</string>
     <string name="task_project">Projecte</string>
     <string name="task_project_client">Client</string>
     <string name="task_recurrence">Repetició</string>
@@ -1188,6 +1189,7 @@
     <string name="task_titleedithint">Mantén premut el títol i deixa anar per editar-lo · F2 amb teclat</string>
     <string name="task_titleeditkeys">Enter per desar · Escape per cancel·lar</string>
     <string name="task_titlerequired">El títol no pot quedar buit.</string>
+    <string name="task_typeunavailable">No hi ha cap tipologia disponible. Revisa la connexió i els ajustos de l’àmbit.</string>
     <string name="tokens_aiowned">Credencial d\'IA de «{name}»</string>
     <string name="tokens_aiownedgo">Anar a l\'agent</string>
     <string name="tokens_aiownedhelp">Les credencials d\'IA es creen i es revoquen a Usuari IA, on també es diu quins àmbits porta cada agent.</string>

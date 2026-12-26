@@ -51,7 +51,7 @@ export {
 export type { WeekStart, WeekStartChoice } from './dates.js';
 export { projectFilter } from './project-filter.js';
 export { createDoneDayFilter } from './done-day.js';
-export { parseQuickAdd, revertToken } from './quickadd.js';
+export { foldQuickAdd, parseQuickAdd, revertToken } from './quickadd.js';
 export type {
   QuickAddContext,
   QuickAddErrorCode,

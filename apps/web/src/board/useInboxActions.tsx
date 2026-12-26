@@ -1,8 +1,15 @@
-import { useRef } from 'react';
-import { eventDateOf, generatePosition, t, type TaskStatus } from '@fem-ho/contracts';
+import { useEffect, useRef, useState } from 'react';
+import {
+  eventDateOf,
+  generatePosition,
+  t,
+  type TaskStatus,
+  type QuickAddContext,
+} from '@fem-ho/contracts';
 import { v7 as uuidv7 } from 'uuid';
 import { api, ApiError, failureText } from '../app/api.js';
 import { useSession, useSessionData } from '../app/session.js';
+import { useMutation } from '../app/useApi.js';
 import { useToasts } from '../app/toasts.js';
 import type { EventOccurrence, InboxEvent, InboxMail } from '../app/types.js';
 import { eventKey } from './InboxEventCard.js';
@@ -32,10 +39,12 @@ export function useColumnGroups() {
 export function useInboxActions(
   timezone: string,
   defaultFor: (scopeId: string) => string | undefined,
+  context: QuickAddContext,
   refresh: () => void,
 ) {
   const { notify } = useToasts();
   const pending = useRef(new Set<string>());
+  const [converting, setConverting] = useState<InboxEvent | null>(null);
 
   // «Tornar a la bústia» és true i no null. Restaurar el defecte d'una font que
   // no hi entra mai faria que l'ull semblés espatllat.
@@ -69,31 +78,48 @@ export function useInboxActions(
       .finally(() => pending.current.delete(key));
   };
 
+  const convert = async (event: InboxEvent, typeId?: string) => {
+    // No cal amagar la cita. En estar vinculada, deixa de sortir com a feina pendent.
+    await api.post('/api/v1/tasks', {
+      id: uuidv7(),
+      scope_id: event.scope_id,
+      project_id: defaultFor(event.scope_id),
+      task_type_id: typeId,
+      title: event.summary,
+      status: 'inbox',
+      position: generatePosition(null, null),
+      due_date: eventDateOf(timezone, event.starts_at, event.all_day),
+      source_event: {
+        calendar_id: event.calendar_id,
+        uid: event.uid,
+        recurrence_id: event.recurrence_id,
+      },
+    });
+    refresh();
+    setConverting(null);
+  };
+
   return {
+    typePicker: converting && (
+      <InboxTypePicker
+        event={converting}
+        types={(context.taskTypes ?? []).filter((type) => type.scopeId === converting.scope_id)}
+        onClose={() => setConverting(null)}
+        onPick={(typeId) => convert(converting, typeId)}
+      />
+    ),
     toggleEvent,
     toggleMail,
     rail: {
       onEventToggle: (event: InboxEvent) => perform(eventKey(event), () => toggleEvent(event)),
       onMailToggle: (mail: InboxMail) => perform(mail.id, () => toggleMail(mail)),
-      onEventToTask: (event: InboxEvent) =>
-        perform(eventKey(event), async () => {
-          // No cal amagar la cita. En estar vinculada, deixa de sortir com a feina pendent.
-          await api.post('/api/v1/tasks', {
-            id: uuidv7(),
-            scope_id: event.scope_id,
-            project_id: defaultFor(event.scope_id),
-            title: event.summary,
-            status: 'inbox',
-            position: generatePosition(null, null),
-            due_date: eventDateOf(timezone, event.starts_at, event.all_day),
-            source_event: {
-              calendar_id: event.calendar_id,
-              uid: event.uid,
-              recurrence_id: event.recurrence_id,
-            },
-          });
-          refresh();
-        }),
+      onEventToTask: (event: InboxEvent) => {
+        if (context.scopes.find((scope) => scope.id === event.scope_id)?.taskTypeRequired) {
+          setConverting(event);
+        } else {
+          perform(eventKey(event), () => convert(event));
+        }
+      },
       onMailToTask: (mail: InboxMail) =>
         perform(mail.id, async () => {
           // L'àmbit i el títol els determina la regla del servidor, mai el remitent.
@@ -102,4 +128,65 @@ export function useInboxActions(
         }),
     },
   };
+}
+
+function InboxTypePicker({
+  event,
+  types,
+  onClose,
+  onPick,
+}: {
+  event: InboxEvent;
+  types: { id: string; name: string }[];
+  onClose: () => void;
+  onPick: (id: string) => Promise<void>;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const save = useMutation(onPick);
+  useEffect(() => {
+    const element = dialog.current!;
+    element.showModal();
+    return () => element.close();
+  }, []);
+  return (
+    <dialog
+      ref={dialog}
+      className="calendar-detail"
+      aria-label={t('task.pickType')}
+      data-testid="inbox-type-picker"
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!save.busy) onClose();
+      }}
+    >
+      <div>
+        <h2>{event.summary}</h2>
+        <span>{t(types.length ? 'error.task-type-required' : 'task.typeUnavailable')}</span>
+        {types.map((type) => (
+          <button
+            type="button"
+            className="plou-btn"
+            key={type.id}
+            disabled={save.busy}
+            onClick={() => void save.run(type.id)}
+          >
+            {type.name}
+          </button>
+        ))}
+        {save.error && (
+          <div role="alert" className="task-error">
+            {failureText(save.error)}
+          </div>
+        )}
+        <button
+          type="button"
+          disabled={save.busy}
+          className="plou-btn plou-btn-ghost"
+          onClick={onClose}
+        >
+          {t('nav.cancel')}
+        </button>
+      </div>
+    </dialog>
+  );
 }

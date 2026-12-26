@@ -328,6 +328,13 @@ export function TaskModal({
 
   const titleRef = useRef<HTMLInputElement>(null);
   const [missingTitle, setMissingTitle] = useState(false);
+  const typeRef = useRef<HTMLSelectElement>(null);
+  const [missingType, setMissingType] = useState(false);
+  const typeRequired =
+    creating &&
+    scopeSettings.some(
+      (row) => row.scope_id === draft?.scope_id && row.task_types_enabled && row.task_type_required,
+    );
   const [openAfterDiscard, setOpenAfterDiscard] = useState<string | null>(null);
   const save = useMutation(async () => {
     if (draft === null) return;
@@ -339,6 +346,11 @@ export function TaskModal({
 
     if (creating) {
       if (scope === undefined) return;
+      if (typeRequired && !draft.task_type_id) {
+        setMissingType(true);
+        typeRef.current?.focus();
+        return;
+      }
       await api.post('/api/v1/tasks', {
         id: newTaskId,
         scope_id: scope.id,
@@ -598,6 +610,7 @@ export function TaskModal({
                     value={draft.scope_id}
                     onChange={(event) => {
                       const scopeId = event.target.value;
+                      setMissingType(false);
                       setEdits(({ project_id: _project, task_type_id: _type, ...current }) => ({
                         ...current,
                         scope_id: scopeId,
@@ -906,15 +919,20 @@ export function TaskModal({
               n'hi posa **una**: uns xips convidarien a marcar-ne dues i llavors la
               pregunta «quantes n'hi pot haver» tornaria a estar oberta.
             */}
-            {scopeTypes.length === 0 ? null : (
+            {scopeTypes.length > 0 && (
               <section style={{ display: 'grid', gap: 6 }} data-testid="task-type">
-                {label(t('task.taskType'))}
+                {label(t('task.taskType') + (typeRequired ? ' *' : ''))}
                 <select
+                  ref={typeRef}
                   className="plou-input"
                   data-testid="task-type-select"
+                  aria-label={t('task.taskType')}
+                  aria-invalid={missingType}
+                  required={typeRequired}
                   value={draft.task_type_id}
                   onChange={(event) => {
                     if (creating) {
+                      setMissingType(false);
                       patch({ task_type_id: event.target.value });
                       return;
                     }
@@ -929,7 +947,9 @@ export function TaskModal({
                       .catch(reportFailure);
                   }}
                 >
-                  <option value="">{t('stats.noType')}</option>
+                  <option value="" disabled={typeRequired}>
+                    {typeRequired ? t('task.pickType') : t('stats.noType')}
+                  </option>
                   {scopeTypes.map((type) => (
                     <option key={type.id} value={type.id}>
                       {type.name}
@@ -1473,6 +1493,18 @@ export function TaskModal({
             )}
 
             <div className="task-editor-footer">
+              {typeRequired && taskTypes.error ? (
+                <div role="alert" className="task-error">
+                  {failureText(taskTypes.error)}{' '}
+                  <button type="button" className="plou-btn" onClick={taskTypes.reload}>
+                    {t('nav.retry')}
+                  </button>
+                </div>
+              ) : typeRequired && !taskTypes.loading && (missingType || scopeTypes.length === 0) ? (
+                <div role="alert" className="task-error">
+                  {t(scopeTypes.length === 0 ? 'task.typeUnavailable' : 'error.task-type-required')}
+                </div>
+              ) : null}
               {actionError && (
                 <div role="alert" className="task-error">
                   {actionError}{' '}

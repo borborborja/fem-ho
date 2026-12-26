@@ -1,7 +1,7 @@
 import React from 'react';
 
 /**
- * MentionPopover — el desplegable d'autocompletat de `#` i `@` (docs/04 §6).
+ * MentionPopover — el desplegable d'autocompletat de `#`, `@` i `$` (docs/04 §6).
  *
  * **Desplegable al desktop, full al mòbil.** No és una floritura: al mòbil, un
  * desplegable ancorat al cursor queda tapat pel teclat virtual justament quan
@@ -46,6 +46,17 @@ export function MentionPopover({
   ...rest
 }) {
   const mobile = useIsMobile();
+  const list = React.useRef(null);
+  React.useLayoutEffect(() => {
+    // Desplacem només la llista. Fer scrollIntoView també desplaçava la columna.
+    const root = list.current;
+    const active = root?.children[activeIndex];
+    if (!active) return;
+    const bounds = root.getBoundingClientRect();
+    const row = active.getBoundingClientRect();
+    if (row.bottom > bounds.bottom) root.scrollTop += row.bottom - bounds.bottom;
+    else if (row.top < bounds.top) root.scrollTop += row.top - bounds.top;
+  }, [activeIndex, suggestions]);
   if (suggestions.length === 0 && emptyLabel === undefined) return null;
 
   const sheet = mobile
@@ -66,6 +77,7 @@ export function MentionPopover({
 
   return (
     <ul
+      ref={list}
       id={id}
       role="listbox"
       data-testid="quickadd-suggestions"
@@ -82,6 +94,8 @@ export function MentionPopover({
         boxShadow: 'var(--card-shadow)',
         maxHeight: 260,
         overflowY: 'auto',
+        overflowWrap: 'anywhere',
+        overscrollBehavior: 'contain',
         ...sheet,
         ...style,
       }}

@@ -40,7 +40,8 @@ export function QuickAddInput({
   ...rest
 }) {
   const listId = React.useId();
-  const open = suggestions.length > 0;
+  const [focused, setFocused] = React.useState(false);
+  const open = focused && suggestions.length > 0;
 
   return (
     <div style={{ ...style }} {...rest}>
@@ -96,8 +97,14 @@ export function QuickAddInput({
           className="plou-input"
           value={value}
           placeholder={placeholder}
+          aria-label={placeholder}
+          aria-invalid={Boolean(error)}
+          aria-describedby={error ? `${listId}-error` : undefined}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
           onChange={(event) => onChange?.(event.target.value)}
           onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing) return;
             // L'autocompletat mira primer: fletxes, Enter i Escape són seus mentre és
             // obert (docs/02 §4).
             if (open && onSuggestionKeyDown?.(event) === true) return;
@@ -110,7 +117,7 @@ export function QuickAddInput({
           // lector de pantalla no anuncia què hi ha seleccionat a la llista.
           role="combobox"
           aria-expanded={open}
-          aria-controls={listId}
+          aria-controls={open ? listId : undefined}
           aria-autocomplete="list"
           aria-activedescendant={
             open && activeSuggestion >= 0 ? `${listId}-${activeSuggestion}` : undefined
@@ -135,6 +142,7 @@ export function QuickAddInput({
       {error ? (
         <div
           data-testid="quickadd-error"
+          id={`${listId}-error`}
           role="alert"
           style={{ fontSize: 11, color: 'var(--danger-text)', paddingTop: 4 }}
         >

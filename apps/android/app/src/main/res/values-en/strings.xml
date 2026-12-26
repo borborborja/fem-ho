@@ -150,8 +150,7 @@
     <string name="board_quickadd_placeholder_plain">+ Add to {column}…</string>
     <string name="board_quickadd_placeholder_scope">+ Add to {column}… #Scope</string>
     <string name="board_quickadd_revert">Turn “{label}” back into text</string>
-    <string name="board_quickadd_scoperequired">Name the scope with #{scopes}</string>
-    <string name="board_quickadd_scoperequiredprefix">Name the scope with #</string>
+    <string name="board_quickadd_scoperequired">Choose a scope or type its name, for example #{scope}.</string>
     <string name="calendar_addonday">Add a task on this day</string>
     <string name="calendar_day">Day</string>
     <string name="calendar_empty_day">No events or tasks on this day.</string>
@@ -323,6 +322,7 @@
     <string name="error_task_ai_settings_conflict">The settings changed. Reload them and try again.</string>
     <string name="error_task_ai_unavailable">Check the destination in AI Tasks.</string>
     <string name="error_task_locked">The agent “{agent}” is working on it right now. It unlocks on its own in {minutes} min.</string>
+    <string name="error_task_type_required">Choose a task type to create the task.</string>
     <string name="error_text_required">This cannot be left empty.</string>
     <string name="error_title_required">The title cannot be left empty.</string>
     <string name="error_too_many_attempts">Too many attempts. Try again in {seconds} seconds.</string>
@@ -1167,6 +1167,7 @@
     <string name="task_newlabel_placeholder">Label name</string>
     <string name="task_newsubtask">+ Add subtask…</string>
     <string name="task_noproject">General space</string>
+    <string name="task_picktype">Choose a task type</string>
     <string name="task_project">Project</string>
     <string name="task_project_client">Client</string>
     <string name="task_recurrence">Repeat</string>
@@ -1188,6 +1189,7 @@
     <string name="task_titleedithint">Hold the title and release to edit · F2 with the keyboard</string>
     <string name="task_titleeditkeys">Enter to save · Escape to cancel</string>
     <string name="task_titlerequired">The title cannot be empty.</string>
+    <string name="task_typeunavailable">No task types are available. Check your connection and scope settings.</string>
     <string name="tokens_aiowned">AI credential for “{name}”</string>
     <string name="tokens_aiownedgo">Go to the agent</string>
     <string name="tokens_aiownedhelp">AI credentials are created and revoked in AI user, which also says which scopes each agent handles.</string>

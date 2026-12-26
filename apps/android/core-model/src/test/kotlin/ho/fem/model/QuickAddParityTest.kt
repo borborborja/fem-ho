@@ -44,6 +44,7 @@ class QuickAddParityTest {
                 QuickAddScope(
                     id = scope["id"]!!.jsonPrimitive.content,
                     name = scope["name"]!!.jsonPrimitive.content,
+                    taskTypeRequired = scope["taskTypeRequired"]?.jsonPrimitive?.content == "true",
                     projects =
                         (scope["projects"] as? JsonArray ?: JsonArray(emptyList())).map {
                             val project = it.jsonObject

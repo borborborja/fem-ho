@@ -16,7 +16,6 @@ import {
   resolveWeekStart,
   t,
   weekdayNames,
-  type QuickAddContext,
 } from '@fem-ho/contracts';
 import { v7 as uuidv7 } from 'uuid';
 import { EmptyState, MonthView, TaskCard } from '@fem-ho/design-system/femho';
@@ -25,12 +24,14 @@ import { loadTaskPages } from '../app/task-pages.js';
 import { api } from '../app/api.js';
 import { useSessionData } from '../app/session.js';
 import { useApi } from '../app/useApi.js';
-import type { Dashboard, Task } from '../app/types.js';
+import { useQuickAddContext } from '../board/useQuickAddContext.js';
+import type { ScopeSettingsPage, Dashboard, Task } from '../app/types.js';
 import { QuickAdd } from '../board/QuickAdd.js';
 import { PlusIcon } from '../board/ColumnQuickAdd.js';
 import { ErrorBanner } from './BoardScreen.js';
 
 export interface DashboardScreenProps {
+  scopeSettings: ScopeSettingsPage['data'];
   reloadKey: number;
   onOpenTask: (id: string) => void;
   onPickScope: (scopeId: string) => void;
@@ -39,13 +40,14 @@ export interface DashboardScreenProps {
 }
 
 export function DashboardScreen({
+  scopeSettings,
   reloadKey,
   onOpenTask,
   onPickScope,
   onNewTask,
 }: DashboardScreenProps) {
   const { navigate } = useRouter();
-  const { scopes, projects, people, settings, profile } = useSessionData();
+  const { scopes, settings, profile } = useSessionData();
   const weekStart = resolveWeekStart(settings.week_start, getLocale());
   const dashboard = useApi<Dashboard>('/api/v1/dashboard', [reloadKey]);
 
@@ -59,20 +61,7 @@ export function DashboardScreen({
    * l'usuari només en tingui un: aquí no hi ha cap àmbit "actiu" del qual deduir-lo, i
    * endevinar-lo posaria les tasques en un lloc que ningú ha triat.
    */
-  const context = useMemo<QuickAddContext>(
-    () => ({
-      scopes: scopes.map((scope) => ({
-        id: scope.id,
-        name: scope.name,
-        projects: projects
-          .filter((project) => project.scope_id === scope.id)
-          .map((project) => ({ id: project.id, name: project.name })),
-      })),
-      people,
-      activeScopeIds: scopes.length > 1 ? scopes.map((scope) => scope.id) : [],
-    }),
-    [scopes, projects, people],
-  );
+  const { context } = useQuickAddContext(scopeSettings);
 
   const today = localDateOf(profile.timezone, new Date());
   const [month, setMonth] = useState(() => new Date(`${today}T12:00:00`));
@@ -175,6 +164,7 @@ export function DashboardScreen({
                   title: task.title,
                   assignee_ids: task.assigneeIds.length > 0 ? task.assigneeIds : undefined,
                   ai_mode: task.aiMode,
+                  task_type_id: task.taskTypeId ?? undefined,
                 })
                 .then(() => {
                   dashboard.reload();

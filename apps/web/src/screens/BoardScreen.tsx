@@ -21,7 +21,6 @@ import {
   isCurrentCalendarSuggestion,
   localDateOf,
   t,
-  type QuickAddContext,
   type TaskStatus,
 } from '@fem-ho/contracts';
 import { v7 as uuidv7 } from 'uuid';
@@ -31,7 +30,14 @@ import { Chips } from '../app/Chips.js';
 import { useRouter } from '../app/router.js';
 import { useSessionData, useSession } from '../app/session.js';
 import { useApi } from '../app/useApi.js';
-import type { Board, CalendarTaskSuggestion, Inbox, Task } from '../app/types.js';
+import { useQuickAddContext } from '../board/useQuickAddContext.js';
+import type {
+  ScopeSettingsPage,
+  Board,
+  CalendarTaskSuggestion,
+  Inbox,
+  Task,
+} from '../app/types.js';
 import { KanbanBoard, type BoardTask } from '../board/KanbanBoard.js';
 import type { DropPlacement } from '../board/dnd.js';
 import { ColumnQuickAdd, PlusIcon } from '../board/ColumnQuickAdd.js';
@@ -53,6 +59,7 @@ import {
 } from '../board/useCalendarSuggestions.js';
 
 export interface BoardScreenProps {
+  scopeSettings: ScopeSettingsPage['data'];
   reloadKey: number;
   onListsChanged: () => void;
   activeScopeIds: string[];
@@ -194,6 +201,7 @@ function MailboxSwitch({
 }
 
 export function BoardScreen({
+  scopeSettings,
   reloadKey,
   onListsChanged,
   activeScopeIds,
@@ -363,6 +371,8 @@ export function BoardScreen({
   } | null>(null);
   const starting = useRef(new Map<string, Promise<void>>());
 
+  const { context, taskTypes } = useQuickAddContext(scopeSettings, activeScopeIds);
+
   /**
    * Quins àmbits tenen agent.
    *
@@ -370,16 +380,6 @@ export function BoardScreen({
    * d'allà, però la banda que diu «aquests àmbits no tenen ningú» s'ha de poder pintar tan
    * aviat com s'hi entra, sense un salt de contingut.
    */
-  /**
-   * Les tipologies dels àmbits actius, per al sigil `$`.
-   *
-   * Van al context del parser i no a una crida de l'afegida ràpida: el parser és pur i
-   * compartit amb Android, i el que ha de rebre són els noms que pot reconèixer.
-   */
-  const taskTypes = useBoardQuery<{ data: { id: string; name: string; scope_id: string }[] }>(
-    '/api/v1/task-types',
-  );
-
   const coverage = useApi<{
     data: { scope_id: string; agent: { id: string; name: string; enabled: boolean } | null }[];
   }>('/api/v1/ai/coverage');
@@ -617,24 +617,6 @@ export function BoardScreen({
     projectVisible,
   ]);
 
-  const context = useMemo<QuickAddContext>(
-    () => ({
-      scopes: activeScopes.map((scope) => ({
-        id: scope.id,
-        name: scope.name,
-        projects: projects
-          .filter((project) => project.scope_id === scope.id)
-          .map((project) => ({ id: project.id, name: project.name })),
-      })),
-      people,
-      activeScopeIds,
-      taskTypes: (taskTypes.data?.data ?? [])
-        .filter((type) => activeScopeIds.includes(type.scope_id))
-        .map((type) => ({ id: type.id, name: type.name, scopeId: type.scope_id })),
-    }),
-    [activeScopes, projects, people, activeScopeIds, taskTypes.data],
-  );
-
   const move = (taskId: string, status: TaskStatus, placement?: DropPlacement) => {
     if (
       !navigator.onLine ||
@@ -778,7 +760,7 @@ export function BoardScreen({
   };
 
   const { collapsed, toggleGroup } = useColumnGroups();
-  const inboxActions = useInboxActions(profile.timezone, defaultFor, refresh);
+  const inboxActions = useInboxActions(profile.timezone, defaultFor, context, refresh);
 
   return (
     <div
@@ -960,6 +942,7 @@ export function BoardScreen({
           />
         }
       />
+      {inboxActions.typePicker}
       {calendarStart && (
         <CalendarSuggestionStartDialog
           item={calendarStart.item}

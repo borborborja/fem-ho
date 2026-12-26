@@ -123,6 +123,9 @@ class AndroidDailyFlowTest {
             capture.performTextReplacement("Independent offline task")
             compose.onNode(hasTestTag("quick-add-submit") and inbox, useUnmergedTree = true)
                 .performClick()
+            tag("quick-add-types")
+            capture.assertTextContains("Independent offline task")
+            compose.onNode(hasAnyAncestor(hasTestTag("quick-add-types")) and hasText("Site visit")).performClick()
             compose.waitUntil(15_000) {
                 capture.fetchSemanticsNode().config[SemanticsProperties.EditableText].text.isEmpty()
             }
@@ -252,7 +255,8 @@ class AndroidDailyFlowTest {
             tag(showAll)
             request(
                 base, "/api/v1/tasks", "POST",
-                JSONObject().put("scope_id", scope).put("title", "Completed after clear").put("status", "done"), token,
+                JSONObject().put("scope_id", scope).put("task_type_id", argument("requiredTypeId"))
+                    .put("title", "Completed after clear").put("status", "done"), token,
             )
         } finally {
             setOffline(false)
@@ -289,7 +293,7 @@ class AndroidDailyFlowTest {
         compose.onNodeWithTag("open-pomodoro").assertDoesNotExist()
         val ids = listOf("First focus task", "Second focus task").map { title ->
             request(base, "/api/v1/tasks", "POST", JSONObject().put("scope_id", scope).put("title", title)
-                .put("status", "todo"), token).getString("id")
+                .put("task_type_id", argument("requiredTypeId")).put("status", "todo"), token).getString("id")
         }
         val container = (target.applicationContext as FemhoApplication).container
         Notifications.requestSync(target, requireNotNull(container.account()))
@@ -389,7 +393,8 @@ class AndroidDailyFlowTest {
             .put("channels", org.json.JSONArray(listOf("api")))
             .put("scope_ids", org.json.JSONArray(listOf(scope))), sessionToken).getString("token")
         fun create(status: String, title: String) = request(base, "/api/v1/tasks", "POST", JSONObject()
-            .put("scope_id", scope).put("status", status).put("title", title), pat).getString("id")
+            .put("scope_id", scope).put("task_type_id", argument("requiredTypeId"))
+            .put("status", status).put("title", title), pat).getString("id")
 
         val expected = create("todo", "Task from external API")
         create("inbox", "Inbox alerts are off")
@@ -456,11 +461,13 @@ class AndroidDailyFlowTest {
         tag("calendar-detail-inbox").performClick()
         waitForText("Make it a task")
         compose.onNode(convert).performScrollTo().performClick()
+        tag("calendar-task-type-${argument("requiredTypeId")}").performClick()
         compose.waitUntil(15_000) { compose.onAllNodes(convert).fetchSemanticsNodes().isEmpty() }
         val tasks = request(control, "/api/v1/tasks?scope_id=$scope", token = token).getJSONArray("data")
         val created = (0 until tasks.length()).map(tasks::getJSONObject).single { it.getString("title") == title }
         assertEquals(argument("today"), created.getString("due_date"))
         assertEquals(argument("secondProjectId"), created.getString("project_id"))
+        assertEquals(argument("requiredTypeId"), created.getString("task_type_id"))
     }
 
     private fun verifyProjectFilter(task: String, personalScope: String, control: String, token: String) {
@@ -580,12 +587,10 @@ class AndroidDailyFlowTest {
             }
         }
         val tasks = request(base, "/api/v1/tasks?scope_id=$scope", token = token).getJSONArray("data")
-        assertEquals(
-            1,
-            (0 until tasks.length()).map(tasks::getJSONObject).count {
-                it.getString("title") == "Independent offline task"
-            },
-        )
+        val created = (0 until tasks.length()).map(tasks::getJSONObject).single {
+            it.getString("title") == "Independent offline task"
+        }
+        assertEquals(argument("requiredTypeId"), created.getString("task_type_id"))
     }
 
     private fun grants(base: String, token: String): List<JSONObject> {

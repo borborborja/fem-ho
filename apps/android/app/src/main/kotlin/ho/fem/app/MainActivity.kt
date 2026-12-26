@@ -1053,6 +1053,7 @@ private fun BoardHost(
     val projects by model.projects.collectAsStateWithLifecycle()
     val people by model.people.collectAsStateWithLifecycle()
     val taskTypes by model.taskTypes.collectAsStateWithLifecycle()
+    val scopeSettings by model.scopeSettings.collectAsStateWithLifecycle()
     val labels by model.labels.collectAsStateWithLifecycle()
 
     // El detall de tasca llegeix etiquetes i tipologies; si no es carreguen aquí, la
@@ -1097,7 +1098,8 @@ private fun BoardHost(
 
     // Els textos es resolen aquí i no dins dels callbacks: `stringResource` és
     // `@Composable` i no es pot cridar des d'una lambda que no ho és.
-    val quickAddError = stringResource(R.string.board_quickadd_scoperequiredprefix)
+    val quickAddError = stringResource(R.string.board_quickadd_scoperequired)
+    val noScopeError = stringResource(R.string.error_scope_required)
     /**
      * El camp anuncia **només el sigil que serveix per a alguna cosa**, amb la mateixa
      * regla que la web: amb un sol àmbit actiu `#` no cal —s'agafa l'únic— i sense ningú
@@ -1368,10 +1370,12 @@ private fun BoardHost(
             footer = { status ->
                 QuickAddField(
                     context = QuickAddContext(
-                        scopes = scopes.map { scope ->
+                        scopes = scopes.filter { active.isEmpty() || it.id in active }.map { scope ->
+                            val settings = scopeSettings[scope.id]
                             QuickAddScope(
                                 id = scope.id,
                                 name = scope.name,
+                                taskTypeRequired = settings?.taskTypesEnabled == true && settings.taskTypeRequired,
                                 projects = projects
                                     .filter { it.scopeId == scope.id }
                                     .map { QuickAddProject(it.id, it.name) },
@@ -1380,10 +1384,13 @@ private fun BoardHost(
                         people = people.map { QuickAddPerson(it.id, it.name) },
                         activeScopeIds =
                             if (active.isEmpty()) scopes.map { it.id } else active.toList(),
-                        taskTypes = taskTypes.map { QuickAddTaskType(it.id, it.name, it.scopeId) },
+                        taskTypes = taskTypes.filter { active.isEmpty() || it.scopeId in active }
+                            .map { QuickAddTaskType(it.id, it.name, it.scopeId) },
                     ),
                     placeholder = columnAddLabels[status].orEmpty(),
-                    scopeRequiredLabel = { names -> quickAddError + names },
+                    scopeRequiredLabel = { example ->
+                        if (example.isBlank()) noScopeError else quickAddError.replace("{scope}", example)
+                    },
                     aiModeLabel = { mode ->
                         when (mode) {
                             "assisted" -> assistedLabel
@@ -1394,6 +1401,9 @@ private fun BoardHost(
                     initialText = if (status == TaskStatus.INBOX) quickAddDraft.orEmpty() else "",
                     addLabel = stringResource(R.string.task_new),
                     creationError = stringResource(R.string.board_quickadd_failed),
+                    titleRequiredLabel = stringResource(R.string.task_titlerequired),
+                    typeRequiredLabel = stringResource(R.string.error_task_type_required),
+                    typeUnavailableLabel = stringResource(R.string.task_typeunavailable),
                     draftText = quickAddTexts[status].orEmpty(),
                     onDraftChange = { model.setQuickAddText(status, it) },
                     savingExternally = status in quickAddSaving,
@@ -1841,6 +1851,9 @@ private fun CalendarHost(
     val tasks by model.tasks.collectAsStateWithLifecycle()
     val calendar by model.calendar.collectAsStateWithLifecycle()
     val calendars by model.calendars.collectAsStateWithLifecycle()
+    val taskTypes by model.taskTypes.collectAsStateWithLifecycle()
+    val scopeSettings by model.scopeSettings.collectAsStateWithLifecycle()
+    var converting by remember { mutableStateOf<ho.fem.model.InboxEvent?>(null) }
     val profile by model.profile.collectAsStateWithLifecycle()
     val googleChanges by model.deviceGoogleCalendarChanges.collectAsStateWithLifecycle()
     val timezone by model.profileTimezone.collectAsStateWithLifecycle()
@@ -2075,12 +2088,43 @@ private fun CalendarHost(
                     show = stringResource(R.string.inbox_eye_show),
                 ),
                 onOpenTask = model::open,
-                onEventToTask = { model.eventToTask(it, request) },
+                onEventToTask = { event ->
+                    val settings = scopeSettings[event.scopeId]
+                    if (settings?.taskTypesEnabled == true && settings.taskTypeRequired) converting = event
+                    else model.eventToTask(event, request)
+                },
                 onEventToggle = { model.setEventInInbox(it.calendarId, it.uid, it.recurrenceId, !it.inInbox, request) },
                 eventTime = { CalendarDate.event(it.startsAt, it.allDay, zone)?.timeLabel.orEmpty() },
                 taskMetadata = { taskOriginMetadata(it)?.invoke() },
             )
         }
+    }
+
+    converting?.let { event ->
+        val types = taskTypes.filter { it.scopeId == event.scopeId }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { converting = null },
+            title = { Text(event.summary) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(stringResource(if (types.isEmpty()) R.string.task_typeunavailable else R.string.error_task_type_required))
+                    types.forEach { type ->
+                        androidx.compose.material3.TextButton(
+                            onClick = {
+                                converting = null
+                                model.eventToTask(event, request, type.id)
+                            },
+                            modifier = Modifier.testTag("calendar-task-type-${type.id}"),
+                        ) { Text(type.name) }
+                    }
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { converting = null }) {
+                    Text(stringResource(R.string.nav_cancel))
+                }
+            },
+        )
     }
 
     val editing = openEvent

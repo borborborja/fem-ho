@@ -24,6 +24,7 @@
  */
 
 export interface QuickAddScope {
+  taskTypeRequired?: boolean;
   id: string;
   name: string;
   projects: { id: string; name: string }[];
@@ -65,7 +66,7 @@ export interface QuickAddToken {
   label: string;
 }
 
-export type QuickAddErrorCode = 'scope-required' | 'empty-title';
+export type QuickAddErrorCode = 'scope-required' | 'empty-title' | 'task-type-required';
 
 export interface QuickAddResult {
   title: string;
@@ -80,7 +81,7 @@ export interface QuickAddResult {
 }
 
 /** Normalitza per comparar: sense accents, sense majúscules, sense ela geminada. */
-function fold(value: string): string {
+export function foldQuickAdd(value: string): string {
   return value
     .toLowerCase()
     .normalize('NFD')
@@ -111,11 +112,11 @@ function matchLongest(
   from: number,
   candidates: { id: string; name: string }[],
 ): { id: string; name: string; length: number } | null {
-  const rest = fold(text.slice(from));
+  const rest = foldQuickAdd(text.slice(from));
   let best: { id: string; name: string; length: number } | null = null;
 
   for (const candidate of candidates) {
-    const folded = fold(candidate.name);
+    const folded = foldQuickAdd(candidate.name);
     if (folded === '') continue;
     if (!rest.startsWith(folded)) continue;
     // El nom ha d'acabar en límit de paraula: `#Fein` no ha de coincidir amb "Feina",
@@ -133,7 +134,7 @@ function matchLongest(
   while (end < text.length) {
     if (
       (text[end] === ' ' || text[end] === '/') &&
-      fold(text.slice(from, end)).length >= best.length
+      foldQuickAdd(text.slice(from, end)).length >= best.length
     )
       break;
     end++;
@@ -324,7 +325,7 @@ function parseLine(text: string, context: QuickAddContext): QuickAddResult {
       const match = /^!ia(?::([\p{L}]+))?(?=\s|$)/u.exec(text.slice(i));
       if (match !== null) {
         const end = i + match[0].length;
-        const word = match[1] === undefined ? undefined : fold(match[1]);
+        const word = match[1] === undefined ? undefined : foldQuickAdd(match[1]);
         const mode = word === undefined ? 'delegated' : AI_MODE_WORDS[word];
         // Només una ordre reconeguda pot delegar feina. Un error d'escriptura queda al títol.
         if (mode !== 'assisted' && mode !== 'delegated') {
@@ -361,7 +362,14 @@ function parseLine(text: string, context: QuickAddContext): QuickAddResult {
   }
 
   const error: QuickAddErrorCode | null =
-    scopeId === null ? 'scope-required' : title === '' ? 'empty-title' : null;
+    scopeId === null
+      ? 'scope-required'
+      : title === ''
+        ? 'empty-title'
+        : taskTypeId === null &&
+            context.scopes.find((scope) => scope.id === scopeId)?.taskTypeRequired
+          ? 'task-type-required'
+          : null;
 
   return { title, scopeId, projectId, assigneeIds, aiMode, taskTypeId, tokens, error };
 }

@@ -1127,7 +1127,7 @@ class AppViewModel(private val container: Container) : ViewModel() {
      * reescriure seria demanar-li que copiés una cosa que té al davant. La cita marxa de
      * la bústia sola, perquè ara hi ha una tasca viva que hi apunta.
      */
-    fun eventToTask(event: InboxEvent, request: CalendarRequest) {
+    fun eventToTask(event: InboxEvent, request: CalendarRequest, taskTypeId: String? = null) {
         val sessionAccount = activeAccount ?: return
         val projectId = currentProject(event.scopeId)
         sessionScope.launch {
@@ -1137,6 +1137,7 @@ class AppViewModel(private val container: Container) : ViewModel() {
                     id = java.util.UUID.randomUUID().toString(),
                     scopeId = event.scopeId,
                     title = event.summary,
+                    taskTypeId = taskTypeId,
                     projectId = projectId,
                     dueDate = CalendarDate.event(event.startsAt, event.allDay, ZoneId.of(request.timezone))?.day?.toString(),
                     assigneeIds = emptyList(),

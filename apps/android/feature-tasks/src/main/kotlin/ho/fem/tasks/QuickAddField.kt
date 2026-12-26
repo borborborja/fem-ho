@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -88,6 +89,9 @@ fun QuickAddField(
     savingExternally: Boolean = false,
     focusRequested: Boolean = false,
     onFocusHandled: () -> Unit = {},
+    titleRequiredLabel: String = creationError,
+    typeRequiredLabel: String = creationError,
+    typeUnavailableLabel: String = creationError,
 ) {
     var localDraft by rememberSaveable { mutableStateOf(initialText) }
     val text = draftText ?: localDraft
@@ -121,7 +125,14 @@ fun QuickAddField(
         if (initialText.isNotBlank() && text.isBlank()) changeDraft(initialText)
     }
 
-    val parsed = remember(text, context) { parseQuickAdd(text, context) }
+    var pickedScope by rememberSaveable(text) { mutableStateOf<String?>(null) }
+    fun parse(value: String, chosen: String?) = parseQuickAdd(
+        value,
+        if (chosen != null && context.scopes.any { it.id == chosen }) {
+            context.copy(activeScopeIds = listOf(chosen))
+        } else context,
+    )
+    val parsed = remember(text, context, pickedScope) { parse(text, pickedScope) }
 
     // El full d'autocompletat: el mateix sigil i el mateix filtre que la web, amb les
     // persones per @, àmbits i projectes per # i les tipologies per $.
@@ -140,13 +151,17 @@ fun QuickAddField(
         dismissed = false
     }
 
-    fun submit() {
+    fun submit(scopeId: String? = pickedScope, typeId: String? = null) {
         val submittedText = draftText ?: localDraft
         if (persistingLocally || savingExternally || submittedText.isBlank()) return
-        val result = parseQuickAdd(submittedText, context)
+        val draft = parse(submittedText, scopeId)
+        pickedScope = scopeId
+        val result = if (typeId != null && context.taskTypes.any { it.id == typeId && it.scopeId == draft.scopeId }) {
+            draft.copy(taskTypeId = typeId, error = null)
+        } else draft
         submitted = true
         failed = false
-        if (result.error != null || result.scopeId == null) return
+        if (result.error != null || result.scopeId == null || result.title.isBlank()) return
         persistingLocally = true
         onCreate(result) { saved ->
             persistingLocally = false
@@ -175,7 +190,14 @@ fun QuickAddField(
         // El full ancorat sobre el teclat (docs/03 §4:82): res de popups que el teclat
         // taparia. Va just a sobre del camp, que és on el teclat comença.
         if (suggestions.isNotEmpty()) {
+            val menu = rememberLazyListState()
+            LaunchedEffect(active, suggestions) {
+                if (active in suggestions.indices && menu.layoutInfo.visibleItemsInfo.none { it.index == active }) {
+                    menu.scrollToItem(active)
+                }
+            }
             LazyColumn(
+                state = menu,
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = FemhoSize.touch * 3)
@@ -183,7 +205,7 @@ fun QuickAddField(
                     .background(Femho.colors.panelBg)
                     .testTag("quick-add-suggestions"),
             ) {
-                itemsIndexed(suggestions, key = { _, suggestion -> suggestion.insert }) { index, suggestion ->
+                itemsIndexed(suggestions, key = { _, suggestion -> suggestion.id }) { index, suggestion ->
                     Text(
                         text = suggestion.label,
                         color = Femho.colors.ink,
@@ -214,7 +236,7 @@ fun QuickAddField(
             trailingIcon = {
                 IconButton(
                     enabled = text.isNotBlank() && !persisting,
-                    onClick = ::submit,
+                    onClick = { submit() },
                     modifier = Modifier
                         .semantics { contentDescription = addLabel }
                         .testTag("quick-add-submit"),
@@ -273,11 +295,16 @@ fun QuickAddField(
                 },
         )
 
+        val types = context.taskTypes.filter { it.scopeId == parsed.scopeId }
+        val choices = context.scopes.filter { context.activeScopeIds.isEmpty() || it.id in context.activeScopeIds }
         val error = when {
             failed -> creationError
+            submitted && parsed.title.isBlank() -> titleRequiredLabel
             submitted && parsed.error == QuickAddError.SCOPE_REQUIRED -> scopeRequiredLabel(
-                context.scopes.filter { it.id in context.activeScopeIds }.joinToString(", #") { it.name },
+                choices.firstOrNull()?.name.orEmpty(),
             )
+            submitted && parsed.error == QuickAddError.TASK_TYPE_REQUIRED ->
+                if (types.isEmpty()) typeUnavailableLabel else typeRequiredLabel
             else -> null
         }
         if (error != null) {
@@ -287,6 +314,20 @@ fun QuickAddField(
                 fontSize = FemhoText.meta,
                 modifier = Modifier.testTag("quick-add-error"),
             )
+            if (!failed && parsed.title.isNotBlank() && parsed.error == QuickAddError.SCOPE_REQUIRED) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.testTag("quick-add-scopes")) {
+                    items(choices, key = { it.id }) { scope ->
+                        Chip(scope.name) { submit(scope.id) }
+                    }
+                }
+            }
+            if (!failed && parsed.error == QuickAddError.TASK_TYPE_REQUIRED && types.isNotEmpty()) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.testTag("quick-add-types")) {
+                    items(types, key = { it.id }) { type ->
+                        Chip(type.name) { submit(type.scopeId, type.id) }
+                    }
+                }
+            }
         }
     }
 }

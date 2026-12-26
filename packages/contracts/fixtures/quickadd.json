@@ -47,6 +47,12 @@
         "id": "scope-familia",
         "name": "Família",
         "projects": []
+      },
+      {
+        "id": "scope-club",
+        "name": "Club",
+        "projects": [],
+        "taskTypeRequired": true
       }
     ],
     "people": [
@@ -67,7 +73,7 @@
         "name": "ian"
       }
     ],
-    "activeScopeIds": ["scope-personal", "scope-feina", "scope-familia"],
+    "activeScopeIds": ["scope-personal", "scope-feina", "scope-familia", "scope-club"],
     "taskTypes": [
       {
         "id": "type-contingut",
@@ -83,6 +89,11 @@
         "id": "type-reunio-familia",
         "name": "Reunió",
         "scopeId": "scope-familia"
+      },
+      {
+        "id": "type-event",
+        "name": "Activitat",
+        "scopeId": "scope-club"
       }
     ]
   },
@@ -419,6 +430,34 @@
         "title": "Enviar a info@Alba https://exemple.cat/#Feina",
         "scopeId": "scope-personal",
         "assigneeIds": []
+      }
+    },
+    {
+      "name": "Cal triar una tipologia si l’àmbit ho exigeix",
+      "input": "#Club Organitzar el torneig",
+      "expect": {
+        "title": "Organitzar el torneig",
+        "scopeId": "scope-club",
+        "error": "task-type-required"
+      }
+    },
+    {
+      "name": "La tipologia escollida cobreix el requisit",
+      "input": "$Activitat Organitzar el torneig #Club",
+      "expect": {
+        "title": "Organitzar el torneig",
+        "taskTypeId": "type-event",
+        "scopeId": "scope-club",
+        "error": null
+      }
+    },
+    {
+      "name": "Primer cal el títol encara que falti la tipologia",
+      "input": "#Club",
+      "expect": {
+        "title": "",
+        "scopeId": "scope-club",
+        "error": "empty-title"
       }
     }
   ],
