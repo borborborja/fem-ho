@@ -1243,6 +1243,7 @@ private fun BoardHost(
             onOpenList = { id -> pinned.find { it.id == id }?.let { model.openById(it.taskId) } },
             projects = projects,
             activeProjects = activeProjects,
+            clientScopes = scopeSettings.filterValues { it.projectNoun == "client" }.keys,
             onToggleProject = { model.toggleProject(it) },
             onAllProjects = { model.clearProjectsOfScope(it) },
             scopes = scopes,
@@ -1596,6 +1597,7 @@ private fun SubtaskRowLabels.actions(model: AppViewModel, taskId: String, subtas
 private fun TaskDetailSheet(model: AppViewModel) {
     val openTask by model.openTask.collectAsStateWithLifecycle()
     val taskLists by model.openTaskLists.collectAsStateWithLifecycle()
+    val scopeSettings by model.scopeSettings.collectAsStateWithLifecycle()
     val openComments by model.openComments.collectAsStateWithLifecycle()
     val openActivity by model.openActivity.collectAsStateWithLifecycle()
     val timezone by model.profileTimezone.collectAsStateWithLifecycle()
@@ -1665,7 +1667,10 @@ private fun TaskDetailSheet(model: AppViewModel) {
             labels = TaskDetailLabels(
                 title = stringResource(R.string.task_title),
                 description = stringResource(R.string.task_description),
-                project = stringResource(R.string.task_project),
+                project = stringResource(
+                    if (scopeSettings[task.scopeId]?.projectNoun == "client") R.string.task_project_client
+                    else R.string.task_project,
+                ),
                 noProject = stringResource(R.string.task_noproject),
                 dueDate = stringResource(R.string.task_duedate),
                 dueTime = stringResource(R.string.task_duetime),
@@ -1936,6 +1941,7 @@ private fun CalendarHost(
             scopes = scopes,
             projects = projects,
             activeProjects = activeProjects,
+            clientScopes = scopeSettings.filterValues { it.projectNoun == "client" }.keys,
             onToggleProject = model::toggleProject,
             onAllProjects = model::clearProjectsOfScope,
             active = scopeIds.toSet(),
@@ -2219,6 +2225,7 @@ private fun TopBar(
     onOpenList: (String) -> Unit = {},
     projects: List<Project> = emptyList(),
     activeProjects: List<String> = emptyList(),
+    clientScopes: Set<String> = emptySet(),
     onToggleProject: (String) -> Unit = {},
     onAllProjects: (String) -> Unit = {},
 ) {
@@ -2380,7 +2387,9 @@ private fun TopBar(
                         )
                     }
                 }
-                ProjectFilter(scopes, active, projects, activeProjects, onToggleProject, onAllProjects)
+                ProjectFilter(
+                    scopes, active, projects, activeProjects, onToggleProject, onAllProjects, clientScopes,
+                )
             }
         }
 
@@ -2678,6 +2687,12 @@ private fun SettingsHost(model: AppViewModel, serverUrl: String, onBack: () -> U
             agentSkillNoToken = stringResource(R.string.settings_agentskillnotoken),
             create = stringResource(R.string.nav_create),
             scopeSection = stringResource(R.string.settings_scopesection),
+            hideScope = stringResource(R.string.settings_hidescope),
+            errorGeneric = stringResource(R.string.error_generic),
+            clientName = stringResource(R.string.settings_projectname_client),
+            clientDelete = stringResource(R.string.settings_projectdelete_client),
+            projectDeleteConfirm = stringResource(R.string.settings_projectdeleteconfirm),
+            clientDeleteConfirm = stringResource(R.string.settings_projectdeleteconfirm_client),
             entityProjects = stringResource(R.string.settings_entityprojects),
             entityLabels = stringResource(R.string.settings_entitylabels),
             entityTypes = stringResource(R.string.settings_entitytypes),

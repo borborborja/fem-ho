@@ -156,6 +156,12 @@ data class SettingsLabels(
     val tokensCopy: String,
     // Gestió de l'àmbit: projectes, etiquetes, tipologies i dedicació
     val scopeSection: String,
+    val hideScope: String,
+    val errorGeneric: String,
+    val clientName: String,
+    val clientDelete: String,
+    val projectDeleteConfirm: String,
+    val clientDeleteConfirm: String,
     val entityProjects: String,
     val entityLabels: String,
     val entityTypes: String,
@@ -352,8 +358,8 @@ fun SettingsScreen(
     onSetName: (String) -> Unit = {},
     onSetGravatar: (Boolean) -> Unit = {},
     onChangePassword: (String, String, (String) -> Unit, () -> Unit) -> Unit = { _, _, _, _ -> },
-    onCreateProject: (String, String) -> Unit = { _, _ -> },
-    onDeleteProject: (String) -> Unit = {},
+    onCreateProject: suspend (String, String) -> Unit = { _, _ -> },
+    onDeleteProject: suspend (String) -> Unit = {},
     onCreateLabel: (String, String) -> Unit = { _, _ -> },
     onDeleteLabel: (String) -> Unit = {},
     onCreateTaskType: (String, String) -> Unit = { _, _ -> },
@@ -460,6 +466,10 @@ fun SettingsScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             tabs.forEach { (key, label) ->
+                val tab = remember(key) { BringIntoViewRequester() }
+                LaunchedEffect(key, selectedTab) {
+                    if (key == selectedTab) tab.bringIntoView()
+                }
                 Text(
                     text = label,
                     color = if (selectedTab == key) Femho.onBrand else Femho.colors.inkSoft,
@@ -468,6 +478,7 @@ fun SettingsScreen(
                     modifier = Modifier
                         .clip(RoundedCornerShape(FemhoShape.pill))
                         .background(if (selectedTab == key) Femho.colors.plouBlue else Femho.colors.ghostBg)
+                        .bringIntoViewRequester(tab)
                         .clickable { selectedTab = key }
                         .heightIn(min = FemhoSize.touch)
                         .padding(horizontal = 16.dp, vertical = 12.dp)
@@ -476,10 +487,12 @@ fun SettingsScreen(
             }
         }
 
+        // Cada pestanya comença al principi, encara que l'anterior s'hagi desplaçat fins al final.
+        val scroll = androidx.compose.runtime.key(selectedTab) { rememberScrollState() }
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scroll)
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(FemhoSize.columnGap),
         ) {
@@ -1911,8 +1924,8 @@ private fun ScopesTab(
     onCreateScope: (String, String, String) -> Unit,
     onUpdateScope: (String, String, String, String) -> Unit,
     onDeleteScope: (String) -> Unit,
-    onCreateProject: (String, String) -> Unit,
-    onDeleteProject: (String) -> Unit,
+    onCreateProject: suspend (String, String) -> Unit,
+    onDeleteProject: suspend (String) -> Unit,
     onCreateLabel: (String, String) -> Unit,
     onDeleteLabel: (String) -> Unit,
     onCreateTaskType: (String, String) -> Unit,
@@ -1942,7 +1955,7 @@ private fun ScopesTab(
     var editingKind by remember { mutableStateOf("individual") }
 
     // Àmbits expandits per veure membres i convits
-    var expandedScopeId by remember { mutableStateOf<String?>(null) }
+    var expandedScopeId by rememberSaveable { mutableStateOf<String?>(null) }
 
     // Convit fresc (es mostra un sol cop)
     var freshInviteUrl by remember { mutableStateOf<String?>(null) }
@@ -2132,11 +2145,12 @@ private fun ScopesTab(
 
                     // Gestió de l'àmbit: projectes, etiquetes, tipologies, dedicació i membres
                     Text(
-                        text = if (isExpanded) "Amagar gestió" else labels.scopeSection,
+                        text = if (isExpanded) labels.hideScope else labels.scopeSection,
                         color = Femho.colors.inkSoft,
                         fontSize = FemhoText.body,
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier
+                            .testTag("manage-scope-${scope.id}")
                             .clickable {
                                 expandedScopeId = if (isExpanded) null else scope.id
                             }
@@ -2149,74 +2163,15 @@ private fun ScopesTab(
                         val scopeLabels = labelsList.filter { it.scopeId == scope.id }
                         val scopeTypes = taskTypes.filter { it.scopeId == scope.id }
                         val settings = scopeSettings[scope.id]
-                        val noun = if (settings?.projectNoun == "client") labels.nounClient else labels.nounProject
 
-                        // Projectes
-                        Group(noun) {
-                            scopeProjects.forEach { project ->
-                                Row(
-                                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Text(
-                                        text = project.name,
-                                        color = Femho.colors.ink,
-                                        fontSize = FemhoText.body,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    Text(
-                                        text = labels.projectDelete,
-                                        color = Femho.colors.dangerText,
-                                        fontSize = FemhoText.meta,
-                                        modifier = Modifier
-                                            .clickable { onDeleteProject(project.id) }
-                                            .heightIn(min = FemhoSize.touch)
-                                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                                    )
-                                }
-                            }
-                            var newProjectName by remember(scope.id) { mutableStateOf("") }
-                            Row(
-                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                androidx.compose.foundation.text.BasicTextField(
-                                    value = newProjectName,
-                                    onValueChange = { newProjectName = it },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(FemhoShape.pill))
-                                        .background(Femho.colors.ghostBg)
-                                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                                    decorationBox = { innerTextField ->
-                                        Box(modifier = Modifier.padding(vertical = 2.dp)) {
-                                            if (newProjectName.isEmpty()) {
-                                                Text(
-                                                    text = labels.projectName,
-                                                    color = Femho.colors.inkFaint,
-                                                    fontSize = FemhoText.body,
-                                                )
-                                            }
-                                            innerTextField()
-                                        }
-                                    },
-                                )
-                                Text(
-                                    text = "+",
-                                    color = Femho.colors.ink,
-                                    fontSize = FemhoText.body,
-                                    modifier = Modifier
-                                        .clickable {
-                                            if (newProjectName.isNotBlank()) {
-                                                onCreateProject(scope.id, newProjectName.trim())
-                                                newProjectName = ""
-                                            }
-                                        }
-                                        .heightIn(min = FemhoSize.touch)
-                                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                                )
-                            }
-                        }
+                        ScopeProjects(
+                            scopeId = scope.id,
+                            projects = scopeProjects,
+                            clients = settings?.projectNoun == "client",
+                            labels = labels,
+                            onCreate = onCreateProject,
+                            onDelete = onDeleteProject,
+                        )
 
                         // Etiquetes
                         Group(labels.entityLabels) {
@@ -3039,7 +2994,7 @@ private fun AdminTab(
                 androidx.compose.material3.TextButton(
                     onClick = { onDelete(user.id) },
                     enabled = user.role != "admin",
-                    modifier = Modifier.testTag("admin-delete-${'$'}{user.id}"),
+                    modifier = Modifier.testTag("admin-delete-${user.id}"),
                 ) {
                     Text(labels.delete)
                 }

@@ -1114,6 +1114,7 @@
   "settings.entityTypes": "Task types",
   "settings.entityDedication": "Time tracking",
   "settings.entityProjects": "Projects",
+  "settings.hideScope": "Hide scope settings",
   "settings.scopeSection": "Scope management",
   "notification.snooze": "Snooze",
   "login.certTitle": "Unrecognized certificate",

@@ -805,6 +805,7 @@
     <string name="settings_gravatarfill">Rellenar con lo que hay en Gravatar</string>
     <string name="settings_gravatarhelp">El servidor pide tu foto a gravatar.com con el hash de tu correo. El hash no es anónimo: quien ya sospeche tu dirección puede comprobarla. Si lo quitas, se verán tus iniciales.</string>
     <string name="settings_gravatarnothing">Gravatar no tiene nada para este correo.</string>
+    <string name="settings_hidescope">Ocultar la gestión del ámbito</string>
     <string name="settings_inbox_below">Debajo</string>
     <string name="settings_inbox_left">Izquierda</string>
     <string name="settings_inbox_right">Derecha</string>

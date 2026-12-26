@@ -2144,22 +2144,18 @@ class AppViewModel(private val container: Container) : ViewModel() {
         }
     }
 
-    /** Crea un projecte dins d'un àmbit. POST /api/v1/projects. */
-    fun createProject(scopeId: String, name: String) {
-        val sessionAccount = activeAccount ?: return
-        sessionScope.launch {
-            runCatching { container.api(sessionAccount).createProject(scopeId, name) }
-                .onSuccess { loadEntityData() }
-        }
+    // Els selectors escolten Room. Una petició directa deixaria la llista vella fins a sincronitzar.
+    suspend fun createProject(scopeId: String, name: String) {
+        withCurrentAccount { container.repository(it).createProject(scopeId, name) }
     }
 
-    /** Esborra un projecte. DELETE /api/v1/projects/{id}. */
-    fun deleteProject(id: String) {
-        val sessionAccount = activeAccount ?: return
-        sessionScope.launch {
-            runCatching { container.api(sessionAccount).deleteProject(id) }
-                .onSuccess { loadEntityData() }
+    suspend fun deleteProject(id: String) {
+        withCurrentAccount { account ->
+            container.repository(account).deleteProject(id)
+            container.settings.clearActiveProjects(account, setOf(id))
         }
+        // El servidor desvincula les tasques del projecte sense eliminar-les.
+        refresh()
     }
 
     /** Crea una etiqueta dins d'un àmbit. POST /api/v1/labels. */

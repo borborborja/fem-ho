@@ -176,6 +176,7 @@ class AndroidDailyFlowTest {
         waitForServer(base, scope, token)
 
         tag("open-settings").performClick()
+        verifyProjectManagement(scope)
         tag("settings-tab-shares").performScrollTo().performClick()
         tag("share-$revokedLink").performScrollTo()
         compose.onAllNodes(hasTestTag("share-revoke-$revokedLink"), useUnmergedTree = true).assertCountEquals(0)
@@ -553,6 +554,27 @@ class AndroidDailyFlowTest {
         tag("share-revoke-confirm").performClick()
         compose.waitUntil(15_000) {
             compose.onAllNodes(hasTestTag("task-share-revoke-$id"), useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
+        }
+    }
+
+    private fun verifyProjectManagement(scope: String) {
+        tag("settings-tab-scopes").performScrollTo().performClick()
+        tag("manage-scope-$scope").performScrollTo().performClick()
+        val name = "Created on Android"
+        tag("scope-project-create-$scope").assertIsNotEnabled()
+        tag("scope-project-name-$scope").performScrollTo().performTextReplacement("  $name  ")
+        tag("scope-project-create-$scope", enabled = true).performScrollTo().performClick()
+        waitForText(name)
+        val project = compose.onNode(hasText(name), useUnmergedTree = true)
+            .fetchSemanticsNode().config[SemanticsProperties.TestTag].removePrefix("scope-project-")
+        tag("scope-project-create-$scope").assertIsNotEnabled()
+        tag("scope-project-delete-$project").performScrollTo().performClick()
+        waitForText("Delete “$name”? Its tasks will be kept without a project.")
+        tag("scope-project-delete-cancel").performClick()
+        tag("scope-project-delete-$project").performScrollTo().performClick()
+        tag("scope-project-delete-confirm").performClick()
+        compose.waitUntil(15_000) {
+            compose.onAllNodesWithText(name).fetchSemanticsNodes().isEmpty()
         }
     }
 

@@ -1113,6 +1113,7 @@
   "settings.entityTypes": "Tipologías",
   "settings.entityDedication": "Dedicación",
   "settings.entityProjects": "Proyectos",
+  "settings.hideScope": "Ocultar la gestión del ámbito",
   "settings.scopeSection": "Gestión del ámbito",
   "notification.snooze": "Posponer",
   "login.certTitle": "Certificado no reconocido",

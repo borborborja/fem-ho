@@ -1115,6 +1115,7 @@
   "settings.entityTypes": "Tipologies",
   "settings.entityDedication": "Dedicació",
   "settings.entityProjects": "Projectes",
+  "settings.hideScope": "Amaga la gestió",
   "settings.scopeSection": "Gestió de l'àmbit",
   "notification.snooze": "Ajorna",
   "login.certTitle": "Certificat no reconegut",
