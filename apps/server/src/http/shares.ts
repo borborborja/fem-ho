@@ -407,7 +407,12 @@ async function loadSharedContent(
   if (share.task_id !== null) {
     const task = await getTask(db, owner, share.task_id);
     return {
-      task: { id: task.id, title: task.title, description: task.description },
+      task: {
+        id: task.id,
+        title: task.title,
+        description: task.description,
+        ai_instructions: null,
+      },
       checklists: (await listChecklists(db, owner, share.task_id)).map(publicChecklist),
       comments:
         share.permission === 'comment'
