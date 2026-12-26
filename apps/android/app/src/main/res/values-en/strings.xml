@@ -1041,6 +1041,7 @@
     <string name="share_copyfailed">Couldn’t copy the link. Select it and copy it manually.</string>
     <string name="share_created">Created on</string>
     <string name="share_createfailed">Couldn’t create the link. Check the details and try again.</string>
+    <string name="share_denied">Couldn’t open this page. Check the link and password.</string>
     <string name="share_ended">Expired</string>
     <string name="share_enter">Enter</string>
     <string name="share_entername">What is your name?</string>
@@ -1067,10 +1068,14 @@
     <string name="share_revokeconfirm">Revoke this link? People who have it will lose access.</string>
     <string name="share_revoked">Revoked</string>
     <string name="share_revokefailed">Couldn’t revoke the link. Try again.</string>
+    <string name="share_savefailed">Couldn’t save the change. Try again.</string>
+    <string name="share_sharelist">Share this list</string>
     <string name="share_targetunavailable">Content unavailable</string>
     <string name="share_task">Task</string>
     <string name="share_title">Share</string>
     <string name="share_url">Shared link</string>
+    <string name="share_wait">Too many attempts. Wait a few minutes and try again.</string>
+    <string name="share_wholetask">Entire task</string>
     <string name="share_wrong">There is no way in with that.</string>
     <string name="shortcuts_calendar">Calendar</string>
     <string name="shortcuts_close">Close</string>

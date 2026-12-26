@@ -1524,3 +1524,78 @@ dialog[data-testid='share-dialog']::backdrop {
   padding-block: 8px;
   color: var(--plou-blue-ink);
 }
+
+.public-share {
+  min-height: 100dvh;
+  display: grid;
+  padding: clamp(16px, 5vw, 48px) 12px;
+  grid-template-columns: minmax(0, 620px);
+  place-content: start center;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.public-share-card {
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--card-shadow);
+  padding: clamp(16px, 4vw, 28px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+.public-share-card h1 {
+  margin: 0;
+  font-size: 21px;
+}
+.public-share-card h2 {
+  margin: 0 0 6px;
+  font-size: 15px;
+}
+.public-share-card p {
+  margin: 0;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+.public-share-card label {
+  display: grid;
+  gap: 8px;
+}
+.public-share-card .plou-input {
+  width: 100%;
+  min-width: 0;
+}
+.public-share-card :is(.plou-input, .plou-btn) {
+  min-height: 44px;
+}
+.public-share-meta {
+  color: var(--ink-soft);
+  font-size: 13px;
+  margin-bottom: 6px;
+}
+.public-share-comment {
+  border-inline-start: 2px solid var(--card-border);
+  padding-inline-start: 10px;
+  margin-block: 10px;
+  font-size: 14px;
+}
+.public-share-compose {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  margin-top: 12px;
+}
+.public-share-card [role='checkbox'][aria-checked='false'] {
+  outline: 1px solid var(--ink-soft);
+  outline-offset: -1px;
+}
+.public-share-card [role='checkbox']:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+/* Tota la fila respon al tacte. En mode de lectura el text continua seleccionable. */
+.public-share-card [role='checkbox']:enabled::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}

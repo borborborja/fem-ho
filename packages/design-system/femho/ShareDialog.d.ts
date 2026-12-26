@@ -24,6 +24,7 @@ export interface ShareDialogProps extends Omit<HTMLAttributes<HTMLDialogElement>
   open: boolean;
   labels: ShareDialogLabels;
   permission?: SharePermission | undefined;
+  allowComments?: boolean | undefined;
   onPermissionChange?: (value: SharePermission) => void | undefined;
   requireName?: boolean | undefined;
   onRequireNameChange?: (value: boolean) => void | undefined;

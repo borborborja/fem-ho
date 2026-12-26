@@ -1041,6 +1041,7 @@
     <string name="share_copyfailed">No s’ha pogut copiar l’enllaç. Selecciona’l i copia’l manualment.</string>
     <string name="share_created">Creat el</string>
     <string name="share_createfailed">No s’ha pogut crear l’enllaç. Revisa les dades i torna-ho a provar.</string>
+    <string name="share_denied">No s’ha pogut obrir. Comprova l’enllaç i la contrasenya.</string>
     <string name="share_ended">Caducat</string>
     <string name="share_enter">Entrar</string>
     <string name="share_entername">Com et dius?</string>
@@ -1067,10 +1068,14 @@
     <string name="share_revokeconfirm">Vols revocar aquest enllaç? Les persones que el tinguin ja no el podran obrir.</string>
     <string name="share_revoked">Revocat</string>
     <string name="share_revokefailed">No s’ha pogut revocar l’enllaç. Torna-ho a provar.</string>
+    <string name="share_savefailed">No s’ha pogut desar el canvi. Torna-ho a provar.</string>
+    <string name="share_sharelist">Comparteix aquesta llista</string>
     <string name="share_targetunavailable">Contingut no disponible</string>
     <string name="share_task">Tasca</string>
     <string name="share_title">Compartir</string>
     <string name="share_url">Enllaç compartit</string>
+    <string name="share_wait">Hi ha hagut massa intents. Espera uns minuts i torna-ho a provar.</string>
+    <string name="share_wholetask">Tota la tasca</string>
     <string name="share_wrong">No hi ha manera d\'entrar amb això.</string>
     <string name="shortcuts_calendar">Calendari</string>
     <string name="shortcuts_close">Tancar</string>

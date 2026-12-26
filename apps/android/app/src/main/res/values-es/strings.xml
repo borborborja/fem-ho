@@ -1041,6 +1041,7 @@
     <string name="share_copyfailed">No se ha podido copiar el enlace. Selecciónalo y cópialo manualmente.</string>
     <string name="share_created">Creado el</string>
     <string name="share_createfailed">No se ha podido crear el enlace. Revisa los datos y vuelve a intentarlo.</string>
+    <string name="share_denied">No se ha podido abrir. Comprueba el enlace y la contraseña.</string>
     <string name="share_ended">Caducado</string>
     <string name="share_enter">Entrar</string>
     <string name="share_entername">¿Cómo te llamas?</string>
@@ -1067,10 +1068,14 @@
     <string name="share_revokeconfirm">¿Quieres revocar este enlace? Las personas que lo tengan ya no podrán abrirlo.</string>
     <string name="share_revoked">Revocado</string>
     <string name="share_revokefailed">No se ha podido revocar el enlace. Vuelve a intentarlo.</string>
+    <string name="share_savefailed">No se ha podido guardar el cambio. Vuelve a intentarlo.</string>
+    <string name="share_sharelist">Compartir esta lista</string>
     <string name="share_targetunavailable">Contenido no disponible</string>
     <string name="share_task">Tarea</string>
     <string name="share_title">Compartir</string>
     <string name="share_url">Enlace compartido</string>
+    <string name="share_wait">Demasiados intentos. Espera unos minutos y vuelve a intentarlo.</string>
+    <string name="share_wholetask">Toda la tarea</string>
     <string name="share_wrong">No hay manera de entrar con esto.</string>
     <string name="shortcuts_calendar">Calendario</string>
     <string name="shortcuts_close">Cerrar</string>

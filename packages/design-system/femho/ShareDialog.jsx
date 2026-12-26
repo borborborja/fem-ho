@@ -13,6 +13,7 @@ export function ShareDialog({
   open,
   labels,
   permission = 'view',
+  allowComments = true,
   onPermissionChange,
   requireName = false,
   onRequireNameChange,
@@ -110,7 +111,16 @@ export function ShareDialog({
           gap: 14,
         }}
       >
-        <h2 id={titleId} style={{ margin: 0, fontSize: 17, fontWeight: 800, color: 'var(--ink)' }}>
+        <h2
+          id={titleId}
+          style={{
+            margin: 0,
+            overflowWrap: 'anywhere',
+            fontSize: 17,
+            fontWeight: 800,
+            color: 'var(--ink)',
+          }}
+        >
           {labels.title}
         </h2>
 
@@ -127,7 +137,7 @@ export function ShareDialog({
               >
                 <option value="view">{labels.permissionView}</option>
                 <option value="check">{labels.permissionCheck}</option>
-                <option value="comment">{labels.permissionComment}</option>
+                {allowComments && <option value="comment">{labels.permissionComment}</option>}
               </select>,
             )}
 

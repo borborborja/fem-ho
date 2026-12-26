@@ -222,20 +222,23 @@ export interface RequestOptions {
  * peticions contra el servidor.
  */
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  // El 401 d'una pàgina compartida només demana les dades del convidat.
+  const guest = path.startsWith('/s/');
   const send = async (): Promise<Response> => {
     const headers: Record<string, string> = { ...options.headers };
     if (options.body !== undefined) headers['content-type'] = 'application/json';
-    if (tokens !== null) headers.authorization = `Bearer ${tokens.access_token}`;
+    if (!guest && tokens !== null) headers.authorization = `Bearer ${tokens.access_token}`;
 
     return fetch(path.startsWith('/') ? path : `/api/v1/${path}`, {
       method: options.method ?? 'GET',
+      ...(guest ? ({ credentials: 'omit', referrerPolicy: 'no-referrer' } as const) : {}),
       headers,
       ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     });
   };
 
-  const res = await withRefresh(send);
+  const res = await (guest ? send() : withRefresh(send));
 
   if (res.status === 204) return undefined as T;
 

@@ -1,5 +1,5 @@
 /**
- * Crear un enllaç compartit per a una tasca. docs/10 §6.
+ * Crear un enllaç per a una tasca o una sola llista. docs/10 §6.
  *
  * Uneix `ShareDialog` —que no sap res de xarxa ni de català— amb `POST /shares`. L'URL
  * complet **només arriba en aquesta resposta**: del `token_hmac` no se'n pot treure, i
@@ -19,12 +19,12 @@ import { useSessionData } from '../app/session.js';
 import { api, failureText } from '../app/api.js';
 import { useMutation } from '../app/useApi.js';
 
-export interface ShareTaskDialogProps {
-  taskId: string;
-  onClose: () => void;
-}
+export type ShareTaskDialogProps = { onClose: () => void } & (
+  | { taskId: string; checklist?: never }
+  | { taskId?: never; checklist: { id: string; name: string } }
+);
 
-export function ShareTaskDialog({ taskId, onClose }: ShareTaskDialogProps) {
+export function ShareTaskDialog({ taskId, checklist, onClose }: ShareTaskDialogProps) {
   const { profile } = useSessionData();
   const [copied, setCopied] = useState<boolean | undefined>(undefined);
   const [permission, setPermission] = useState<SharePermission>('view');
@@ -46,7 +46,7 @@ export function ShareTaskDialog({ taskId, onClose }: ShareTaskDialogProps) {
 
   const create = useMutation(async () => {
     const result = await api.post<{ url: string }>('/api/v1/shares', {
-      task_id: taskId,
+      ...(checklist ? { checklist_id: checklist.id } : { task_id: taskId }),
       permission,
       require_name: requireName,
       password: password === '' ? undefined : password,
@@ -72,8 +72,9 @@ export function ShareTaskDialog({ taskId, onClose }: ShareTaskDialogProps) {
   return (
     <ShareDialog
       open
+      allowComments={!checklist}
       labels={{
-        title: t('share.title'),
+        title: checklist ? `${t('share.shareList')} · ${checklist.name}` : t('share.title'),
         permission: t('share.permission'),
         permissionView: t('share.permission.view'),
         permissionCheck: t('share.permission.check'),

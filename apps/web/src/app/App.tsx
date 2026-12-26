@@ -11,7 +11,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { t } from '@fem-ho/contracts';
 import { validate as isUuid } from 'uuid';
 import { match, useRouter } from './router.js';
-import { useSession, useSessionData } from './session.js';
+import { SessionProvider, useSession, useSessionData } from './session.js';
 import { needsScopeModeWizard, resolveScopeMode } from './scope-mode.js';
 import { ShortcutHelp } from './ShortcutHelp.js';
 import { installShortcuts } from './shortcuts.js';
@@ -78,9 +78,16 @@ function LoadingScreen() {
 }
 
 export function App() {
+  // Un convidat pot tenir el seu propi compte obert en una altra pestanya.
+  // El repte de contrasenya de l'enllaç no ha de tocar aquella sessió.
+  const { route } = useRouter();
+  const share = match('/s/:token', route.path);
+  if (share !== null) return <PublicShareScreen key={share.token} token={share.token!} />;
   return (
     <Suspense fallback={<LoadingScreen />}>
-      <AppRoute />
+      <SessionProvider>
+        <AppRoute />
+      </SessionProvider>
     </Suspense>
   );
 }
@@ -98,9 +105,6 @@ function AppRoute() {
    * navegació; les proves hi van per URL directa.
    */
   if (route.path.startsWith('/proof/')) return <ProofRoute path={route.path} />;
-
-  const share = match('/s/:token', route.path);
-  if (share !== null) return <PublicShareScreen token={share.token!} />;
 
   const invite = match('/invite/:token', route.path);
   if (invite !== null) return <InviteScreen token={invite.token!} />;

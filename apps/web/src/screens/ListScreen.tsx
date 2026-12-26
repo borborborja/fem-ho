@@ -18,6 +18,7 @@ import { api, failureText } from '../app/api.js';
 import { useApi, useMutation } from '../app/useApi.js';
 import type { Checklist } from '../app/types.js';
 import { ErrorBanner } from './BoardScreen.js';
+import { ShareTaskDialog } from './ShareTaskDialog.js';
 
 export interface ListScreenProps {
   checklistId: string;
@@ -40,6 +41,7 @@ export function ListScreen({
   const path = `/api/v1/checklists/${checklistId}`;
   const list = useApi<View>(path, [reloadKey]);
   const input = useRef<HTMLInputElement>(null);
+  const [sharing, setSharing] = useState(false);
   const [renaming, setRenaming] = useState<string | null>(null);
   const refresh = () => {
     list.reload();
@@ -213,6 +215,14 @@ export function ListScreen({
                 onClick={() => setRenaming(data.name)}
               >
                 {t('nav.rename')}
+              </button>
+              <button
+                type="button"
+                data-testid="list-share"
+                className="plou-btn plou-btn-ghost"
+                onClick={() => setSharing(true)}
+              >
+                {t('share.title')}
               </button>
               <button
                 type="button"
@@ -418,6 +428,7 @@ export function ListScreen({
           </span>
         </div>
       ) : null}
+      {sharing && data && <ShareTaskDialog checklist={data} onClose={() => setSharing(false)} />}
     </div>
   );
 }
