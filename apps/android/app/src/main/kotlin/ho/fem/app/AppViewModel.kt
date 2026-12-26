@@ -1728,7 +1728,7 @@ class AppViewModel(private val container: Container) : ViewModel() {
 
     suspend fun setName(name: String) {
         profileMutex.withLock {
-            _profile.value = withCurrentAccount { container.api(it).updateProfile(name = name) }
+            _profile.value = withCurrentAccount { container.repository(it).updateProfile(name = name) }
         }
     }
 

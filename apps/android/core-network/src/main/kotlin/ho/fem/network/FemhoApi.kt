@@ -33,6 +33,7 @@ import ho.fem.model.Person
 import ho.fem.model.PomodoroSnapshot
 import ho.fem.model.Project
 import ho.fem.model.Scope
+import ho.fem.model.ScopeKind
 import ho.fem.model.ScopeSettings
 import ho.fem.model.Session
 import ho.fem.model.SessionEntry
@@ -49,6 +50,9 @@ import ho.fem.model.UserProfile
 import ho.fem.model.UserSettingsView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.withLock
@@ -353,8 +357,39 @@ class FemhoApi(
     suspend fun profile(): UserProfile = get("/api/v1/auth/me")
     suspend fun scopes(): List<Scope> = get("/api/v1/scopes")
     suspend fun projects(): List<Project> = get("/api/v1/projects")
-    suspend fun people(): List<Person> = runCatching { get<List<Person>>("/api/v1/admin/users") }
-        .getOrElse { emptyList() }
+
+    /** La llista d'assignables també ha de funcionar per a qui no administra la instància. */
+    suspend fun people(scopes: List<Scope>): List<Person> {
+        val me = try {
+            profile()
+        } catch (_: IOException) {
+            // Si el perfil no ha arribat, el tauler conserva el directori que ja tenia a Room.
+            return emptyList()
+        }
+        if (me.role == "admin") {
+            try {
+                return get("/api/v1/admin/users")
+            } catch (_: IOException) {
+                // Si ha canviat el rol, continuem amb els àmbits que encara es poden consultar.
+            }
+        }
+        val members = coroutineScope {
+            scopes.filter { it.kind == ScopeKind.COLLECTIVE }.map { scope ->
+                async {
+                    try {
+                        scopeMembers(scope.id).mapNotNull { member ->
+                            val id = member["user_id"] as? String ?: return@mapNotNull null
+                            val name = member["name"] as? String ?: return@mapNotNull null
+                            Person(id, name)
+                        }
+                    } catch (_: IOException) {
+                        emptyList()
+                    }
+                }
+            }.awaitAll().flatten()
+        }
+        return (listOf(Person(me.id, me.name)) + members).distinctBy { it.id }
+    }
 
     suspend fun board(scopeIds: List<String>, projectId: String?): Board {
         val query = buildList {

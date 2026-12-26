@@ -459,7 +459,10 @@ fun SettingsScreen(
             "shares" to labels.tabs.shares,
             "profile" to labels.tabs.profile,
             "admin" to labels.tabs.admin,
-        ).filter { (_, label) -> label.isNotEmpty() }
+        ).filter { (key, label) -> label.isNotEmpty() && (key != "admin" || isAdmin) }
+        LaunchedEffect(isAdmin) {
+            if (!isAdmin && selectedTab == "admin") selectedTab = "general"
+        }
 
         Row(
             modifier = Modifier
@@ -615,9 +618,8 @@ fun SettingsScreen(
                     onSetGravatar = onSetGravatar,
                     onChangePassword = onChangePassword,
                 )
-                "admin" -> AdminTab(
+                "admin" -> if (isAdmin) AdminTab(
                     labels = labels,
-                    isAdmin = isAdmin,
                     googleAdminContent = googleAdminContent,
                     users = adminUsers,
                     inviteUrl = adminInviteUrl,
@@ -2607,7 +2609,6 @@ private fun EmptyState(text: String) {
 @Composable
 private fun AdminTab(
     labels: SettingsLabels,
-    isAdmin: Boolean,
     googleAdminContent: @Composable () -> Unit,
     users: List<ho.fem.model.AdminUser>,
     inviteUrl: String?,
@@ -2628,11 +2629,6 @@ private fun AdminTab(
     androidx.compose.runtime.LaunchedEffect(Unit) { onLoad() }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (!isAdmin) {
-            EmptyState(labels.emptyStates.admin)
-            return@Column
-        }
-
         Text(
             text = labels.users,
             color = Femho.colors.ink,

@@ -389,7 +389,7 @@ class Repository(
     private suspend fun refreshBoard(scopeIds: List<String>, projectId: String?) {
         val scopes = api.scopes()
         val projects = api.projects()
-        val people = api.people()
+        val people = api.people(scopes)
         val fetchedScopes = scopeIds.ifEmpty { scopes.map { it.id } }
         val board = api.board(fetchedScopes, projectId)
         moveLock.withLock {
@@ -1347,6 +1347,9 @@ class Repository(
 
     suspend fun updateProfile(name: String? = null, locale: String? = null, theme: String? = null, accent: String? = null): UserProfile {
         val profile = api.updateProfile(name, locale, theme, accent)
+        if (name != null) moveLock.withLock {
+            dao.putPeople(listOf(PersonEntity(profile.id, profile.name)))
+        }
         return profile
     }
 

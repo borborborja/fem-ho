@@ -601,14 +601,18 @@ class AndroidDailyFlowTest {
 
     private fun verifyProfile(password: String) {
         val container = (target.applicationContext as FemhoApplication).container
-        val api = container.api(requireNotNull(container.account()))
+        val account = requireNotNull(container.account())
+        val api = container.api(account)
         val name = "Updated on Android"
         tag("settings-tab-profile").performScrollTo().performClick()
+        compose.onAllNodes(hasTestTag("settings-tab-admin"), useUnmergedTree = true).assertCountEquals(0)
         tag("profile-name").performScrollTo().performTextReplacement("  $name  ")
         tag("profile-save", enabled = true).performScrollTo().performClick()
         waitForText("Name saved")
         tag("profile-save").assertIsNotEnabled()
-        assertEquals(name, runBlocking { api.profile().name })
+        val me = runBlocking { api.profile() }
+        assertEquals(name, me.name)
+        assertEquals(name, runBlocking { container.repository(account).people.first().single { it.id == me.id }.name })
         tag("profile-gravatar", enabled = true).performScrollTo().performClick()
         tag("profile-gravatar", enabled = true).assertIsOff()
         assertEquals(false, runBlocking { api.settings().settings.gravatar })
