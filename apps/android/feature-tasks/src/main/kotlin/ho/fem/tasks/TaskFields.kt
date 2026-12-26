@@ -56,6 +56,7 @@ private fun TaskField(
     clear: String,
     modifier: Modifier = Modifier,
     onClear: (() -> Unit)? = null,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(FemhoShape.input)
@@ -65,7 +66,7 @@ private fun TaskField(
     ) {
         Column(
             modifier = Modifier.weight(1f)
-                .clickable(role = Role.Button, onClick = onClick)
+                .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
                 .heightIn(min = FemhoSize.touch)
                 .padding(horizontal = 12.dp, vertical = 10.dp)
                 .testTag(tag),
@@ -77,6 +78,7 @@ private fun TaskField(
         if (value != null && onClear != null) {
             IconButton(
                 onClick = onClear,
+                enabled = enabled,
                 modifier = Modifier.testTag("$tag-clear")
                     .semantics { contentDescription = clear.replace("{field}", label) },
             ) {
@@ -87,19 +89,20 @@ private fun TaskField(
 }
 
 @Composable
-internal fun TaskDateField(
+fun TaskDateField(
     label: String,
     day: LocalDate?,
     zone: ZoneId,
     tag: String,
     clear: String,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     onChange: (LocalDate?) -> Unit,
 ) {
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
     val display = day?.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))
-    TaskField(label, display, tag, clear, modifier, onClear = { onChange(null) }) {
+    TaskField(label, display, tag, clear, modifier, onClear = { onChange(null) }, enabled = enabled) {
         val start = day ?: LocalDate.now(zone)
         DatePickerDialog(context, { _, year, month, date ->
             onChange(LocalDate.of(year, month + 1, date))

@@ -1599,8 +1599,6 @@ private fun TaskDetailSheet(model: AppViewModel) {
     val openComments by model.openComments.collectAsStateWithLifecycle()
     val openActivity by model.openActivity.collectAsStateWithLifecycle()
     val timezone by model.profileTimezone.collectAsStateWithLifecycle()
-    val openShares by model.openShares.collectAsStateWithLifecycle()
-    val createdShareUrl by model.createdShareUrl.collectAsStateWithLifecycle()
     val openAttachments by model.openAttachments.collectAsStateWithLifecycle()
     val attachmentError by model.attachmentError.collectAsStateWithLifecycle()
     val taskSaveError by model.taskSaveError.collectAsStateWithLifecycle()
@@ -1712,24 +1710,6 @@ private fun TaskDetailSheet(model: AppViewModel) {
                 lockWorking = stringResource(R.string.ai_lock_working),
                 takeOverAction = stringResource(R.string.ai_takeover_action),
                 takeOverWhere = stringResource(R.string.ai_takeover_where),
-                share = stringResource(R.string.share_title),
-                sharePermission = stringResource(R.string.share_permission),
-                sharePermissionOptions = listOf(
-                    "view" to stringResource(R.string.share_permission_view),
-                    "check" to stringResource(R.string.share_permission_check),
-                    "comment" to stringResource(R.string.share_permission_comment),
-                ),
-                shareRequireName = stringResource(R.string.share_requirename),
-                sharePassword = stringResource(R.string.share_password),
-                sharePasswordPlaceholder = stringResource(R.string.share_passwordplaceholder),
-                shareExpiresAt = stringResource(R.string.share_expiresat),
-                shareMaxViews = stringResource(R.string.share_maxviews),
-                shareCreate = stringResource(R.string.nav_create),
-                shareCopy = stringResource(R.string.tokens_copy),
-                shareRevoke = stringResource(R.string.share_revoke),
-                shareRevoked = stringResource(R.string.share_revoked),
-                shareOnceWarning = stringResource(R.string.tokens_oncewarning),
-                shareClose = stringResource(R.string.nav_close),
                 attachments = stringResource(R.string.task_attachments),
                 addAttachment = stringResource(R.string.task_addattachment),
                 emptyAttachments = stringResource(R.string.task_empty_attachments),
@@ -1813,13 +1793,7 @@ private fun TaskDetailSheet(model: AppViewModel) {
             onDelete = { model.deleteTask(task) },
             onTakeOver = { model.takeOver(task, it) },
             onClose = model::closeTask,
-            shares = openShares,
-            createdShareUrl = createdShareUrl,
-            onCreateShare = { permission, requireName, password, expiresAt, maxViews ->
-                model.createTaskShare(task, permission, requireName, password, expiresAt, maxViews)
-            },
-            onRevokeShare = model::revokeTaskShare,
-            onCopyToClipboard = model::copyToClipboard,
+            shareContent = { SharePanel(model, task) },
             attachments = openAttachments,
             attachmentError = attachmentError,
             onPickAttachment = { picker.launch("*/*") },
@@ -2553,8 +2527,6 @@ private fun SettingsHost(model: AppViewModel, serverUrl: String, onBack: () -> U
     val agentCredentials by model.agentCredentials.collectAsStateWithLifecycle()
     val createdAgentToken by model.createdAgentToken.collectAsStateWithLifecycle()
     val agentSkill by model.agentSkill.collectAsStateWithLifecycle()
-    val allShares by model.allShares.collectAsStateWithLifecycle()
-    val allShareAccesses by model.shareAccesses.collectAsStateWithLifecycle()
     val adminUsers by model.adminUsers.collectAsStateWithLifecycle()
     val adminInviteUrl by model.adminInviteUrl.collectAsStateWithLifecycle()
     val adminError by model.adminError.collectAsStateWithLifecycle()
@@ -2567,7 +2539,6 @@ private fun SettingsHost(model: AppViewModel, serverUrl: String, onBack: () -> U
         model.loadCalendars()
         model.loadMailData()
         model.loadAgentManagement()
-        model.loadAllShares()
     }
 
     SettingsScreen(
@@ -2625,7 +2596,6 @@ private fun SettingsHost(model: AppViewModel, serverUrl: String, onBack: () -> U
                 mail = stringResource(R.string.settings_empty_mail),
                 mcp = stringResource(R.string.settings_empty_mcp),
                 ai = stringResource(R.string.settings_empty_ai),
-                shares = stringResource(R.string.settings_empty_shares),
                 profile = stringResource(R.string.settings_empty_profile),
                 admin = stringResource(R.string.settings_empty_admin),
             ),
@@ -2707,10 +2677,6 @@ private fun SettingsHost(model: AppViewModel, serverUrl: String, onBack: () -> U
             agentMcpHasToken = stringResource(R.string.settings_agentmcphastoken),
             agentSkillNoToken = stringResource(R.string.settings_agentskillnotoken),
             create = stringResource(R.string.nav_create),
-            shareAccesses = stringResource(R.string.share_accesses),
-            shareLastAccess = stringResource(R.string.share_lastaccess),
-            shareRevoke = stringResource(R.string.share_revoke),
-            shareRevoked = stringResource(R.string.share_revoked),
             scopeSection = stringResource(R.string.settings_scopesection),
             entityProjects = stringResource(R.string.settings_entityprojects),
             entityLabels = stringResource(R.string.settings_entitylabels),
@@ -2883,9 +2849,7 @@ private fun SettingsHost(model: AppViewModel, serverUrl: String, onBack: () -> U
         onAgentNewCredential = model::createAgentCredential,
         onRevokeAgentCredential = model::revokeAgentCredential,
         onAgentSkill = model::loadAgentSkill,
-        shares = allShares,
-        shareAccesses = allShareAccesses,
-        onRevokeShare = model::revokeShare,
+        sharesContent = { SharePanel(model) },
         onCreateScope = model::createScope,
         onUpdateScope = model::updateScope,
         onDeleteScope = model::deleteScope,

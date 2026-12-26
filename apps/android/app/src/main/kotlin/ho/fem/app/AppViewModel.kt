@@ -227,10 +227,6 @@ class AppViewModel(private val container: Container) : ViewModel() {
     private val _openActivity = MutableStateFlow<List<ho.fem.model.ActivityEntry>>(emptyList())
     val openActivity: StateFlow<List<ho.fem.model.ActivityEntry>> = _openActivity.asStateFlow()
 
-    /** Els enllaços compartits de la tasca oberta, per revocar-los. */
-    private val _openShares = MutableStateFlow<List<ho.fem.model.ShareSummary>>(emptyList())
-    val openShares: StateFlow<List<ho.fem.model.ShareSummary>> = _openShares.asStateFlow()
-
     /** Els adjunts de la tasca oberta. */
     private val _openAttachments = MutableStateFlow<List<ho.fem.model.Attachment>>(emptyList())
     val openAttachments: StateFlow<List<ho.fem.model.Attachment>> = _openAttachments.asStateFlow()
@@ -242,15 +238,6 @@ class AppViewModel(private val container: Container) : ViewModel() {
     fun consumeAttachmentError() {
         _attachmentError.value = null
     }
-
-    /** Totes les shares, per a la pestanya Compartits. */
-    private val _allShares = MutableStateFlow<List<ho.fem.model.ShareSummary>>(emptyList())
-    val allShares: StateFlow<List<ho.fem.model.ShareSummary>> = _allShares.asStateFlow()
-
-    /** Els accessos de cada share (pseudònim i última visita), per la pestanya. */
-    private val _shareAccesses = MutableStateFlow<Map<String, List<ho.fem.model.ShareAccess>>>(emptyMap())
-    val shareAccesses: StateFlow<Map<String, List<ho.fem.model.ShareAccess>>> =
-        _shareAccesses.asStateFlow()
 
     /** El preview d'un convit d'àmbit que es mira (deep link femho://join/{token}). */
     private val _joinPreview = MutableStateFlow<ho.fem.model.JoinPreview?>(null)
@@ -268,30 +255,6 @@ class AppViewModel(private val container: Container) : ViewModel() {
         _joinPreview.value = null
         _joinError.value = null
         _joinDone.value = false
-    }
-
-    /** Carrega totes les shares i els seus accessos, per a la pestanya Compartits. */
-    fun loadAllShares() {
-        val sessionAccount = activeAccount ?: return
-        sessionScope.launch {
-            runCatching { container.api(sessionAccount).shares() }
-                .onSuccess { shares ->
-                    _allShares.value = shares
-                    shares.forEach { share ->
-                        runCatching { container.api(sessionAccount).shareAccesses(share.id) }
-                            .onSuccess { _shareAccesses.value = _shareAccesses.value + (share.id to it) }
-                    }
-                }
-        }
-    }
-
-    /** Revoca una share des de la pestanya Compartits. DELETE /shares/{id}. */
-    fun revokeShare(shareId: String) {
-        val sessionAccount = activeAccount ?: return
-        sessionScope.launch {
-            runCatching { container.api(sessionAccount).revokeShare(shareId) }
-                .onSuccess { loadAllShares() }
-        }
     }
 
     /** El preview d'un convit d'àmbit, per mirar-lo abans d'acceptar. */
@@ -330,12 +293,17 @@ class AppViewModel(private val container: Container) : ViewModel() {
         }
     }
 
-    /** L'URL acabat de crear: es mostra una sola vegada, i després es descarta. */
-    private val _createdShareUrl = MutableStateFlow<String?>(null)
-    val createdShareUrl: StateFlow<String?> = _createdShareUrl.asStateFlow()
+    data class TaskShareState(
+        val busy: Boolean = false,
+        val failed: Boolean = false,
+        val url: String? = null,
+        val shareId: String? = null,
+    )
+    private val _taskShare = MutableStateFlow(TaskShareState())
+    val taskShare: StateFlow<TaskShareState> = _taskShare.asStateFlow()
 
-    fun consumeCreatedShareUrl() {
-        _createdShareUrl.value = null
+    fun clearTaskShare() {
+        if (!_taskShare.value.busy) _taskShare.value = TaskShareState()
     }
 
     // ------------------------------------------------------------------ Dashboard
@@ -604,15 +572,12 @@ class AppViewModel(private val container: Container) : ViewModel() {
         _mailRules.value = emptyList()
         _openComments.value = emptyList()
         _openActivity.value = emptyList()
-        _openShares.value = emptyList()
         _openAttachments.value = emptyList()
         _attachmentError.value = null
-        _allShares.value = emptyList()
-        _shareAccesses.value = emptyMap()
         _joinPreview.value = null
         _joinError.value = null
         _joinDone.value = false
-        _createdShareUrl.value = null
+        _taskShare.value = TaskShareState()
         _dashboard.value = ho.fem.model.DashboardView()
         _createdToken.value = null
         calendarLoad?.cancel()
@@ -1185,20 +1150,12 @@ class AppViewModel(private val container: Container) : ViewModel() {
             launch { runCatching { repository.refreshTaskLists(task.id) } }
             launch { runCatching { repository.refreshComments(task.id) } }
             launch { reloadActivity(sessionAccount, task.id) }
-            launch { reloadShares(sessionAccount, task.id) }
             launch { reloadAttachments(sessionAccount, task.id) }
         }
     }
 
     private fun isOpen(account: ActiveAccount, taskId: String): Boolean =
         activeAccount == account && _openTask.value?.id == taskId
-
-    private suspend fun reloadShares(account: ActiveAccount, taskId: String) {
-        runCatching { container.api(account).shares() }
-            .onSuccess { all ->
-                if (isOpen(account, taskId)) _openShares.value = all.filter { it.taskId == taskId }
-            }
-    }
 
     private suspend fun reloadAttachments(account: ActiveAccount, taskId: String) {
         runCatching { container.api(account).listTaskAttachments(taskId) }
@@ -1216,9 +1173,8 @@ class AppViewModel(private val container: Container) : ViewModel() {
         _openTaskLists.value = TaskLists()
         _openComments.value = emptyList()
         _openActivity.value = emptyList()
-        _openShares.value = emptyList()
         _openAttachments.value = emptyList()
-        _createdShareUrl.value = null
+        _taskShare.value = TaskShareState()
         _attachmentError.value = null
     }
 
@@ -1272,45 +1228,49 @@ class AppViewModel(private val container: Container) : ViewModel() {
         }
     }
 
-    /** Crea un enllaç compartit. POST /shares. L'URL surt una sola vegada. */
+    suspend fun shares() = withCurrentAccount { container.api(it).shares() }
+
+    suspend fun shareVisits(id: String) = withCurrentAccount { container.api(it).shareAccesses(id) }
+
+    suspend fun revokeShare(id: String) {
+        withCurrentAccount { container.api(it).revokeShare(id) }
+        if (_taskShare.value.shareId == id) clearTaskShare()
+    }
+
+    /** L'URL només arriba en crear l'enllaç. Mantenim la resposta en memòria si
+     * el dispositiu gira durant l'enviament, fins que es tanqui el diàleg. */
     fun createTaskShare(
         task: Task,
         permission: String,
         requireName: Boolean,
         password: String?,
         expiresAt: String?,
-        maxViews: String?,
+        maxViews: Int?,
     ) {
-        val sessionAccount = activeAccount ?: return
+        val account = activeAccount ?: return
+        if (!isOpen(account, task.id) || _taskShare.value.busy) return
+        val pending = TaskShareState(busy = true)
+        _taskShare.value = pending
         sessionScope.launch {
-            runCatching {
-                container.api(sessionAccount).createShare(
+            val result = runCatching {
+                container.api(account).createShare(
                     taskId = task.id,
                     permission = permission,
                     requireName = requireName,
                     password = password,
                     expiresAt = expiresAt,
-                    maxViews = maxViews?.toIntOrNull(),
+                    maxViews = maxViews,
                 )
-            }.onSuccess { result ->
-                if (isOpen(sessionAccount, task.id)) {
-                    _createdShareUrl.value = result.url
-                    reloadShares(sessionAccount, task.id)
-                }
-            }.onFailure { if (isOpen(sessionAccount, task.id)) actionFailed(it) }
+            }
+            if (!isOpen(account, task.id) || _taskShare.value !== pending) return@launch
+            _taskShare.value = result.fold(
+                onSuccess = { TaskShareState(url = it.url, shareId = it.share?.id) },
+                onFailure = { TaskShareState(failed = true) },
+            )
         }
     }
 
-    /** Revoca un enllaç compartit. DELETE /shares/{id}. */
-    fun revokeTaskShare(shareId: String) {
-        val sessionAccount = activeAccount ?: return
-        val task = _openTask.value ?: return
-        sessionScope.launch {
-            runCatching { container.api(sessionAccount).revokeShare(shareId) }
-                .onSuccess { reloadShares(sessionAccount, task.id) }
-                .onFailure { if (isOpen(sessionAccount, task.id)) actionFailed(it) }
-        }
-    }
+    fun copyShareLink(link: String) = copyToClipboard(link, sensitive = true)
 
     /**
      * Obre una tasca per identificador, que és tot el que un widget en sap.
@@ -2050,7 +2010,7 @@ class AppViewModel(private val container: Container) : ViewModel() {
     }
 
     /** La resposta d'un compte anterior no pot modificar la pantalla ni el porta-retalls. */
-    private suspend fun <T> withAiAccount(block: suspend (ActiveAccount) -> T): T {
+    private suspend fun <T> withCurrentAccount(block: suspend (ActiveAccount) -> T): T {
         val account = activeAccount ?: throw CancellationException()
         val result = block(account)
         currentCoroutineContext().ensureActive()
@@ -2059,10 +2019,10 @@ class AppViewModel(private val container: Container) : ViewModel() {
     }
 
     suspend fun loadAiTaskSettings() = aiTaskSettingsMutex.withLock {
-        _aiTaskSettings.value = withAiAccount { container.api(it).aiTaskSettings() }
+        _aiTaskSettings.value = withCurrentAccount { container.api(it).aiTaskSettings() }
     }
 
-    suspend fun aiTaskConnections(scopeId: String): AiTaskConnections = withAiAccount {
+    suspend fun aiTaskConnections(scopeId: String): AiTaskConnections = withCurrentAccount {
         container.api(it).aiTaskConnections(scopeId)
     }
 
@@ -2073,7 +2033,7 @@ class AppViewModel(private val container: Container) : ViewModel() {
         removeRoutineToken: Boolean,
     ) {
         aiTaskSettingsMutex.withLock {
-            _aiTaskSettings.value = withAiAccount { account ->
+            _aiTaskSettings.value = withCurrentAccount { account ->
                 val api = container.api(account)
                 api.saveAiTaskSettings(settings, previous, routineToken, removeRoutineToken)
                 api.aiTaskSettings()
@@ -2081,14 +2041,14 @@ class AppViewModel(private val container: Container) : ViewModel() {
         }
     }
 
-    suspend fun aiTaskContext(taskId: String): String = withAiAccount {
+    suspend fun aiTaskContext(taskId: String): String = withCurrentAccount {
         container.api(it).aiTaskContext(taskId)
     }
 
     fun copyAiContextToClipboard(text: String) = copyToClipboard(text, sensitive = true)
 
     suspend fun aiExecutions(taskId: String): List<AiExecution> {
-        val executions = withAiAccount { container.api(it).aiExecutions(taskId) }
+        val executions = withCurrentAccount { container.api(it).aiExecutions(taskId) }
         val requestId = aiExecutionRequests[taskId]
         if (executions.any { it.id == requestId }) aiExecutionRequests.remove(taskId)
         return executions
@@ -2101,7 +2061,7 @@ class AppViewModel(private val container: Container) : ViewModel() {
         try {
             // Si s'ha perdut la resposta, el tauler i la fitxa reintenten la mateixa petició.
             val id = aiExecutionRequests.getOrPut(taskId, ::newExecutionId)
-            val execution = withAiAccount { container.api(it).sendTaskToAi(taskId, id) }
+            val execution = withCurrentAccount { container.api(it).sendTaskToAi(taskId, id) }
             aiExecutionRequests.remove(taskId)
             return execution
         } finally {

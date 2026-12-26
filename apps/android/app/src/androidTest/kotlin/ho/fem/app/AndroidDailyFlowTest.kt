@@ -103,6 +103,7 @@ class AndroidDailyFlowTest {
         tag("task-project")
         compose.onNodeWithTag("task-project").assertTextContains("Personal project A", substring = true)
         compose.onNodeWithTag("task-deadline").assertTextContains(dayLabel, substring = true)
+        val revokedLink = verifyTaskSharing(control, token, task)
         tag("task-close").performClick()
         tag("search-clear").performClick()
         tag("search-input").assertTextContains("")
@@ -174,6 +175,9 @@ class AndroidDailyFlowTest {
         waitForServer(base, scope, token)
 
         tag("open-settings").performClick()
+        tag("settings-tab-shares").performScrollTo().performClick()
+        tag("share-$revokedLink").performScrollTo()
+        compose.onAllNodes(hasTestTag("share-revoke-$revokedLink"), useUnmergedTree = true).assertCountEquals(0)
         tag("settings-tab-mcp").performScrollTo().performClick()
         tag("mcp-channel-mcp", enabled = true).performScrollTo().performClick()
         val oauthGrantId = argument("oauthGrantId")
@@ -484,6 +488,42 @@ class AndroidDailyFlowTest {
         assertEquals(argument("today"), created.getString("due_date"))
         assertEquals(argument("secondProjectId"), created.getString("project_id"))
         assertEquals(argument("requiredTypeId"), created.getString("task_type_id"))
+    }
+
+    private fun verifyTaskSharing(control: String, token: String, task: String): String {
+        tag("task-share").performScrollTo().performClick()
+        tag("task-share-permission-check").performScrollTo().performClick()
+        tag("task-share-require-name").performScrollTo().performClick()
+        tag("task-share-password").performScrollTo().performTextReplacement("curta")
+        tag("task-share-create").assertIsNotEnabled()
+        tag("task-share-password").performTextReplacement("prova-enllac")
+        tag("task-share-maxviews").performScrollTo().performTextReplacement("0")
+        tag("task-share-create").assertIsNotEnabled()
+        tag("task-share-maxviews").performTextReplacement("3")
+        tag("task-share-create", enabled = true).performClick()
+        tag("task-share-url")
+        tag("task-share-copy").performClick()
+        tag("task-share-close").performClick()
+
+        val links = request(control, "/api/v1/shares", token = token).getJSONArray("data")
+        val created = (0 until links.length()).map { links.getJSONObject(it) }.single { it.optString("task_id") == task }
+        assertEquals("Android fixture task", created.getString("target_title"))
+        assertEquals("check", created.getString("permission"))
+        assertEquals(true, created.getBoolean("require_name"))
+        assertEquals(true, created.getBoolean("has_password"))
+        assertEquals(3, created.getInt("max_views"))
+        val id = created.getString("id")
+        fun revoked() = !request(control, "/api/v1/shares/$id", token = token).isNull("revoked_at")
+        tag("task-share-revoke-$id").performScrollTo().performClick()
+        tag("share-revoke-cancel").performClick()
+        assertEquals(false, revoked())
+        tag("task-share-revoke-$id").performScrollTo().performClick()
+        tag("share-revoke-confirm").performClick()
+        compose.waitUntil(15_000) { revoked() }
+        compose.waitUntil(15_000) {
+            compose.onAllNodes(hasTestTag("task-share-revoke-$id"), useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
+        }
+        return id
     }
 
     private fun verifyProjectFilter(task: String, personalScope: String, control: String, token: String) {

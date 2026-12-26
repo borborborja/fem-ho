@@ -692,6 +692,8 @@ data class Calendar(
 @Serializable
 data class ShareSummary(
     val id: String,
+    @SerialName("target_title") val targetTitle: String? = null,
+    @SerialName("created_at") val createdAt: String? = null,
     @SerialName("task_id") val taskId: String? = null,
     @SerialName("checklist_id") val checklistId: String? = null,
     val permission: SharePermission = SharePermission.VIEW,
