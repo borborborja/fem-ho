@@ -434,7 +434,10 @@ function AppShell() {
   if (settingsScreen)
     return (
       <>
-        <SettingsScreen />
+        <SettingsScreen
+          scopeSettings={timeTracking.data?.data ?? []}
+          onScopeSettingsChanged={timeTracking.reload}
+        />
         {palette}
       </>
     );
@@ -506,7 +509,10 @@ function AppShell() {
         }
         pinned={pinned.data ?? []}
         // Els projectes viuen amb els àmbits: s'hi va directament, no a la porta.
-        onNewProject={() => navigate('/settings?tab=scopes')}
+        onNewProject={() => {
+          const scope = activeScopeIds.length === 1 ? activeScopeIds[0] : undefined;
+          navigate(`/settings?tab=scopes&new_project=${scope ?? 'choose'}`);
+        }}
         onNewChecklist={() => setNewChecklist(true)}
         onOpenPinned={pinned.reloadInBackground}
         onScopeWarning={(message) => notify(message, { id: 'last-scope' })}
@@ -514,6 +520,9 @@ function AppShell() {
         aiBoardActive={aiBoard}
         attentionCount={attention.data?.count ?? 0}
         timeTracking={ambRegistre.length > 0}
+        clientScopes={(timeTracking.data?.data ?? [])
+          .filter((row) => row.project_noun === 'client')
+          .map((row) => row.scope_id)}
         projectNoun={noun}
         onToggleAiBoard={toggleAiBoard}
       />

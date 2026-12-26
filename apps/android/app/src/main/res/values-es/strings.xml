@@ -483,6 +483,7 @@
     <string name="login_subtitle">El gestor de tareas para ti y la familia</string>
     <string name="nav_add">Añadir</string>
     <string name="nav_allprojects">Todos los proyectos</string>
+    <string name="nav_allprojects_client">Todos los clientes</string>
     <string name="nav_back">‹ Atrás</string>
     <string name="nav_backtoboard">‹ Volver al tablero</string>
     <string name="nav_calendar">Calendario</string>
@@ -497,7 +498,7 @@
     <string name="nav_newchecklist">+ Nueva lista</string>
     <string name="nav_newchecklistfull">Nueva lista de tareas sencillas</string>
     <string name="nav_newproject">+ Nuevo proyecto</string>
-    <string name="nav_newproject_client">Nuevo cliente</string>
+    <string name="nav_newproject_client">+ Nuevo cliente</string>
     <string name="nav_nopinned">Ninguna lista fijada. Fija una lista sencilla desde una tarea.</string>
     <string name="nav_opendashboard">Abre la vista general</string>
     <string name="nav_pinned">Listas fijadas</string>
@@ -510,6 +511,7 @@
     <string name="nav_save">Guardar</string>
     <string name="nav_scopepicker">En qué ámbito estás</string>
     <string name="nav_scopeprojects">Proyectos del ámbito {name}</string>
+    <string name="nav_scopeprojects_client">Clientes del ámbito {name}</string>
     <string name="nav_scopetoggle">Muestra u oculta el ámbito {name}</string>
     <string name="nav_search">Buscar</string>
     <string name="nav_settings">Ajustes</string>
@@ -917,6 +919,7 @@
     <string name="settings_noinvites">No hay invitaciones abiertas.</string>
     <string name="settings_nomembers">Sin miembros.</string>
     <string name="settings_noprojects">Ningún proyecto en este ámbito.</string>
+    <string name="settings_noprojects_client">Todavía no hay clientes en este ámbito.</string>
     <string name="settings_noun_client">Clientes</string>
     <string name="settings_noun_project">Proyectos</string>
     <string name="settings_overtimevisible">Mostrar las horas fuera de horario como extra</string>
@@ -924,9 +927,16 @@
     <string name="settings_profileemail">Correo</string>
     <string name="settings_profilename">Nombre</string>
     <string name="settings_projectdelete">Borrar el proyecto</string>
+    <string name="settings_projectdelete_client">Borrar el cliente</string>
+    <string name="settings_projectdeleteconfirm">¿Quieres borrar «{name}»? Las tareas se conservarán sin proyecto.</string>
+    <string name="settings_projectdeleteconfirm_client">¿Quieres borrar «{name}»? Las tareas se conservarán sin cliente.</string>
     <string name="settings_projectname">Nombre del proyecto</string>
+    <string name="settings_projectname_client">Nombre del cliente</string>
     <string name="settings_projects">Proyectos</string>
     <string name="settings_projectshelp">Un proyecto vive dentro de un ámbito. En la añadida rápida se llega con #Ámbito/Proyecto.</string>
+    <string name="settings_projectshelp_client">Cada cliente pertenece a un ámbito. Escribe #Ámbito/Cliente al añadir una tarea.</string>
+    <string name="settings_projectsmixed">Proyectos y clientes</string>
+    <string name="settings_projectsmixedhelp">Crea un proyecto o cliente en su ámbito. Escribe #Ámbito/Nombre al añadir una tarea.</string>
     <string name="settings_role_admin">Administrador</string>
     <string name="settings_role_collaborator">Colaborador</string>
     <string name="settings_role_member">Miembro</string>

@@ -1599,3 +1599,53 @@ dialog[data-testid='share-dialog']::backdrop {
   position: absolute;
   inset: 0;
 }
+
+.scope-projects {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  padding-bottom: 4px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.scope-projects > :is(h3, div, form) {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.scope-projects h3 {
+  font-size: inherit;
+  margin: 0;
+}
+.scope-projects h3 span {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+.scope-projects > div span,
+.scope-projects .plou-input {
+  min-width: 0;
+  flex: 1;
+}
+.scope-projects > p {
+  margin: 0;
+}
+.scope-projects > p:not([role='alert']) {
+  color: var(--ink-soft);
+}
+.scope-projects > :is(p, div, form) {
+  padding-inline-start: 17px;
+}
+.scope-projects .plou-btn {
+  flex-shrink: 0;
+}
+@media (max-width: 600px) {
+  .scope-projects > :is(p, div, form) {
+    padding-inline-start: 0;
+  }
+  .scope-projects .plou-btn {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}

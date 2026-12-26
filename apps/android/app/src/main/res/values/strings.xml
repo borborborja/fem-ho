@@ -483,6 +483,7 @@
     <string name="login_subtitle">El gestor de tasques per a tu i la família</string>
     <string name="nav_add">Afegir</string>
     <string name="nav_allprojects">Tots els projectes</string>
+    <string name="nav_allprojects_client">Tots els clients</string>
     <string name="nav_back">‹ Enrere</string>
     <string name="nav_backtoboard">‹ Tornar al tauler</string>
     <string name="nav_calendar">Calendari</string>
@@ -497,7 +498,7 @@
     <string name="nav_newchecklist">+ Nova llista</string>
     <string name="nav_newchecklistfull">Nova llista de tasques senzilles</string>
     <string name="nav_newproject">+ Nou projecte</string>
-    <string name="nav_newproject_client">Nou client</string>
+    <string name="nav_newproject_client">+ Nou client</string>
     <string name="nav_nopinned">Cap llista pinejada. Pineja una llista senzilla des d\'una tasca.</string>
     <string name="nav_opendashboard">Obre el tauler general</string>
     <string name="nav_pinned">Llistes pinejades</string>
@@ -510,6 +511,7 @@
     <string name="nav_save">Desa</string>
     <string name="nav_scopepicker">En quin àmbit estàs</string>
     <string name="nav_scopeprojects">Projectes de l\'àmbit {name}</string>
+    <string name="nav_scopeprojects_client">Clients de l’àmbit {name}</string>
     <string name="nav_scopetoggle">Mostra o amaga l\'àmbit {name}</string>
     <string name="nav_search">Cercar</string>
     <string name="nav_settings">Ajustos</string>
@@ -917,6 +919,7 @@
     <string name="settings_noinvites">Cap convit actiu.</string>
     <string name="settings_nomembers">Cap membre.</string>
     <string name="settings_noprojects">Cap projecte en aquest àmbit.</string>
+    <string name="settings_noprojects_client">Encara no hi ha clients en aquest àmbit.</string>
     <string name="settings_noun_client">Clients</string>
     <string name="settings_noun_project">Projectes</string>
     <string name="settings_overtimevisible">Ensenyar les hores fora d\'horari com a extres</string>
@@ -924,9 +927,16 @@
     <string name="settings_profileemail">Correu</string>
     <string name="settings_profilename">Nom</string>
     <string name="settings_projectdelete">Esborrar el projecte</string>
+    <string name="settings_projectdelete_client">Esborra el client</string>
+    <string name="settings_projectdeleteconfirm">Vols esborrar «{name}»? Les tasques es conservaran sense projecte.</string>
+    <string name="settings_projectdeleteconfirm_client">Vols esborrar «{name}»? Les tasques es conservaran sense client.</string>
     <string name="settings_projectname">Nom del projecte</string>
+    <string name="settings_projectname_client">Nom del client</string>
     <string name="settings_projects">Projectes</string>
     <string name="settings_projectshelp">Un projecte viu dins d\'un àmbit. A l\'afegida ràpida s\'hi arriba amb #Àmbit/Projecte.</string>
+    <string name="settings_projectshelp_client">Cada client pertany a un àmbit. Escriu #Àmbit/Client a l’afegida ràpida.</string>
+    <string name="settings_projectsmixed">Projectes i clients</string>
+    <string name="settings_projectsmixedhelp">Crea un projecte o client dins del seu àmbit. A l’afegida ràpida, escriu #Àmbit/Nom.</string>
     <string name="settings_role_admin">Administrador</string>
     <string name="settings_role_collaborator">Col·laborador</string>
     <string name="settings_role_member">Membre</string>

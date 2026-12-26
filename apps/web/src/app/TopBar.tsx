@@ -117,6 +117,7 @@ export interface TopBarProps {
   timeTracking?: boolean;
   /** Com se'n diu, d'un projecte, als àmbits actius. Només canvia la paraula. */
   projectNoun?: 'project' | 'client';
+  clientScopes: string[];
   onToggleAiBoard?: () => void;
 }
 
@@ -138,6 +139,7 @@ export function TopBar({
   aiBoardActive = false,
   attentionCount = 0,
   projectNoun = 'project',
+  clientScopes,
   onToggleAiBoard,
 }: TopBarProps) {
   const { profile, scopes, projects, settings, instance } = useSessionData();
@@ -815,6 +817,7 @@ export function TopBar({
     const triats = seus.filter((project) => projectIds.includes(project.id));
     const key: Menu = `project:${scope.id}`;
     const actiu = activeScopeIds.includes(scope.id);
+    const clients = clientScopes.includes(scope.id);
 
     return (
       <>
@@ -824,7 +827,9 @@ export function TopBar({
           disabled={!actiu}
           aria-expanded={menu === key}
           aria-haspopup="menu"
-          aria-label={t('nav.scopeProjects', { name: scope.name })}
+          aria-label={t(clients ? 'nav.scopeProjects.client' : 'nav.scopeProjects', {
+            name: scope.name,
+          })}
           onClick={() => setMenu(menu === key ? null : key)}
           style={{
             display: 'flex',
@@ -866,7 +871,7 @@ export function TopBar({
                   això es marca quan no hi ha res triat, i clicar-lo torna a aquell estat.
                 */}
                 {checkItem(
-                  t('nav.allProjects'),
+                  t(clients ? 'nav.allProjects.client' : 'nav.allProjects'),
                   triats.length === 0,
                   () => clearScope(scope.id),
                   `scope-projects-${scope.id}-all`,

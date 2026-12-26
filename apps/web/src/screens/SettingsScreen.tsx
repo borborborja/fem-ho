@@ -9,7 +9,7 @@
  * wordmark i "‹ Tornar al tauler". Per això aquesta pantalla no munta `TopBar`.
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { liveQuery } from 'dexie';
 import {
   DEFAULT_MAIL_TEMPLATE,
@@ -45,13 +45,14 @@ import type {
   MailRule,
   MailTestResult,
   Member,
-  Project,
+  ScopeSettingsPage,
   Scope,
   Theme,
   UpdateStatus,
 } from '../app/types.js';
 import { ShareList } from './ShareList.js';
 import { ErrorBanner } from './BoardScreen.js';
+import { ScopeProjects } from './ScopeProjects.js';
 import { GoogleMailPanel } from './GoogleMailPanel.js';
 import {
   GoogleCalendarPanel,
@@ -90,7 +91,12 @@ const TABS = [
 ] as const;
 type Tab = (typeof TABS)[number];
 
-export function SettingsScreen() {
+interface ScopePreferences {
+  scopeSettings: ScopeSettingsPage['data'];
+  onScopeSettingsChanged: () => void;
+}
+
+export function SettingsScreen(preferences: ScopePreferences) {
   const { profile } = useSessionData();
   const { navigate, route } = useRouter();
   const mobile = useIsMobile();
@@ -116,9 +122,22 @@ export function SettingsScreen() {
    * porta. Ara cau a General, com qualsevol pestanya que no existeix.
    */
   const fromQuery = route.query.get('tab');
-  const [tab, setTab] = useState<Tab>(
-    tabs.includes(fromQuery as Tab) ? (fromQuery as Tab) : 'general',
-  );
+  const tab = tabs.includes(fromQuery as Tab) ? (fromQuery as Tab) : 'general';
+  // Recarregar la pàgina ha d'obrir la pestanya que s'estava editant. Tornar
+  // enrere, en canvi, ha de retornar al tauler en un sol gest.
+  const setTab = (next: Tab) => {
+    const query = new URLSearchParams(route.query);
+    query.delete('new_project');
+    if (next === 'general') query.delete('tab');
+    else query.set('tab', next);
+    navigate(query.size ? `/settings?${query}` : '/settings', { replace: true });
+  };
+  const selectedTab = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!route.query.has('new_project')) {
+      selectedTab.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  }, [tab, route.query]);
 
   return (
     <div style={{ minHeight: '100vh', background: 'var(--page-bg)' }}>
@@ -180,7 +199,7 @@ export function SettingsScreen() {
           margin: '0 auto',
           padding: mobile ? '16px 14px' : '24px 28px',
           display: 'grid',
-          gridTemplateColumns: mobile ? '1fr' : '220px 1fr',
+          gridTemplateColumns: mobile ? 'minmax(0, 1fr)' : '220px minmax(0, 1fr)',
           gap: mobile ? 14 : 28,
           alignItems: 'start',
         }}
@@ -205,6 +224,7 @@ export function SettingsScreen() {
               type="button"
               data-testid={`settings-tab-${key}`}
               aria-current={tab === key}
+              ref={tab === key ? selectedTab : null}
               onClick={() => setTab(key)}
               style={{
                 textAlign: 'left',
@@ -228,7 +248,7 @@ export function SettingsScreen() {
         <section>
           {tab === 'general' ? <GeneralTab /> : null}
           {tab === 'notifications' ? <NotificationSettingsPanel /> : null}
-          {tab === 'scopes' ? <ScopesTab /> : null}
+          {tab === 'scopes' ? <ScopesTab {...preferences} /> : null}
           {tab === 'calendars' ? <CalendarsTab /> : null}
           {tab === 'mail' ? <MailTab /> : null}
           {tab === 'mcp' ? <ExternalAccessPanel onGoToAgent={() => setTab('ai')} /> : null}
@@ -863,105 +883,15 @@ function ColorPicker({
   );
 }
 
-/**
- * Els projectes d'un àmbit, i com se'n fa un de nou.
- *
- * **Agrupats per àmbit i no en una llista plana** perquè un projecte no existeix sol: la
- * pregunta que es fa qui arriba aquí és "quins projectes té Feina", no "quins projectes
- * hi ha". I és la mateixa forma que després té el desplegable del xip.
- */
-function ProjectsOfScope({ scope }: { scope: Scope }) {
-  const projects = useApi<Project[]>(`/api/v1/projects?scope_id=${scope.id}`);
-  const { refreshEntities } = useSession();
-  const [name, setName] = useState('');
-
-  const create = useMutation(async () => {
-    if (name.trim() === '') return;
-    await api.post('/api/v1/projects', { id: uuidv7(), scope_id: scope.id, name: name.trim() });
-    setName('');
-    projects.reload();
-    // La llista de la sessió és la que llegeixen els xips i els suggeriments de `#`:
-    // sense refrescar-la, el projecte nou no existiria enlloc fora d'Ajustos.
-    void refreshEntities();
-  });
-
-  const rows = (projects.data ?? []).filter((project) => project.scope_id === scope.id);
-
-  return (
-    <div style={{ display: 'grid', gap: 6, paddingBottom: 4 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <span
-          aria-hidden="true"
-          style={{
-            width: 9,
-            height: 9,
-            borderRadius: '50%',
-            background: `var(${scope.color})`,
-          }}
-        />
-        <span style={{ fontSize: 12.5, fontWeight: 700 }}>{scope.name}</span>
-      </div>
-
-      {rows.length === 0 ? (
-        <p style={{ ...HINT, paddingLeft: 17 }}>{t('settings.noProjects')}</p>
-      ) : (
-        rows.map((project) => (
-          <div
-            key={project.id}
-            data-testid={`project-row-${project.id}`}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-              paddingLeft: 17,
-              fontSize: 12.5,
-            }}
-          >
-            <span style={{ flex: 1 }}>{project.name}</span>
-            <button
-              type="button"
-              className="plou-btn plou-btn-ghost"
-              aria-label={t('settings.projectDelete')}
-              style={{ color: 'var(--danger-text)' }}
-              onClick={() => {
-                void api.delete(`/api/v1/projects/${project.id}`).then(() => {
-                  projects.reload();
-                  void refreshEntities();
-                });
-              }}
-            >
-              ×
-            </button>
-          </div>
-        ))
-      )}
-
-      <div style={{ display: 'flex', gap: 8, paddingLeft: 17 }}>
-        <input
-          className="plou-input"
-          data-testid={`new-project-${scope.id}`}
-          value={name}
-          placeholder={t('settings.projectName')}
-          onChange={(event) => setName(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') void create.run();
-          }}
-        />
-        <button
-          type="button"
-          className="plou-btn"
-          data-testid={`new-project-create-${scope.id}`}
-          disabled={create.busy}
-          onClick={() => void create.run()}
-        >
-          {t('nav.create')}
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function ScopeRow({ scope, onDone }: { scope: Scope; onDone: () => Promise<void> }) {
+function ScopeRow({
+  scope,
+  onDone,
+  onSettingsChanged,
+}: {
+  scope: Scope;
+  onDone: () => Promise<void>;
+  onSettingsChanged: () => void;
+}) {
   const { profile } = useSessionData();
   // Qui mana a l'àmbit. `owner_id` mana sempre, hi hagi fila de membre o no.
   const isOwner = scope.owner_id === profile.id;
@@ -999,7 +929,15 @@ function ScopeRow({ scope, onDone }: { scope: Scope; onDone: () => Promise<void>
 
   return (
     <div style={{ display: 'grid', gap: 8 }} data-testid={`scope-row-${scope.id}`}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 9,
+          flexWrap: 'wrap',
+          overflowWrap: 'anywhere',
+        }}
+      >
         <span
           aria-hidden="true"
           style={{ width: 9, height: 9, borderRadius: '50%', background: `var(${scope.color})` }}
@@ -1092,7 +1030,7 @@ function ScopeRow({ scope, onDone }: { scope: Scope; onDone: () => Promise<void>
       ) : null}
 
       {openMembers ? <MembersList scopeId={scope.id} canManage={isOwner} /> : null}
-      {openTracking ? <TrackingSettings scopeId={scope.id} /> : null}
+      {openTracking ? <TrackingSettings scopeId={scope.id} onChanged={onSettingsChanged} /> : null}
     </div>
   );
 }
@@ -1104,15 +1042,17 @@ function ScopeRow({ scope, onDone }: { scope: Scope; onDone: () => Promise<void>
  * a casa no ho ha de veure mai, i qui factura hores ho troba on ja és per canviar el nom i
  * el color.
  */
-function TrackingSettings({ scopeId }: { scopeId: string }) {
+function TrackingSettings({ scopeId, onChanged }: { scopeId: string; onChanged: () => void }) {
   const settings = useApi<ScopeSettings>(`/api/v1/scopes/${scopeId}/settings`);
   const types = useApi<{ data: TaskType[] }>(`/api/v1/task-types?scope_id=${scopeId}`);
   const [nou, setNou] = useState('');
   const [recuperats, setRecuperats] = useState<number | null>(null);
 
   const config = settings.data;
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const desa = (canvis: Record<string, unknown>): void => {
+    setSaveError(null);
     void api
       .patch<{ backfilled: number }>(`/api/v1/scopes/${scopeId}/settings`, canvis)
       .then((resposta) => {
@@ -1121,13 +1061,21 @@ function TrackingSettings({ scopeId }: { scopeId: string }) {
         // ja ho sabíem de l'historial.
         if (resposta.backfilled > 0) setRecuperats(resposta.backfilled);
         settings.reload();
-      });
+        onChanged();
+      })
+      .catch((cause: unknown) => setSaveError(failureText(cause)));
   };
 
+  if (settings.error) return <ErrorBanner onRetry={settings.reload} />;
   if (config === undefined) return null;
 
   return (
     <div style={{ paddingLeft: 18, display: 'grid', gap: 10 }}>
+      {saveError && (
+        <p role="alert" className="task-error">
+          {saveError}
+        </p>
+      )}
       <Toggle
         testId={`tracking-on-${scopeId}`}
         label={t('settings.trackingOn')}
@@ -1317,8 +1265,22 @@ const LINK_BUTTON = {
  */
 type ScopeSource = 'new' | 'here' | 'remote';
 
-function ScopesTab() {
+function ScopesTab({ scopeSettings, onScopeSettingsChanged }: ScopePreferences) {
   const { scopes } = useSessionData();
+  const { route } = useRouter();
+  const requested = route.query.get('new_project');
+  const projectsIntro = useRef<HTMLParagraphElement>(null);
+  const clients = new Set(
+    scopeSettings.filter((row) => row.project_noun === 'client').map((row) => row.scope_id),
+  );
+  const terms = new Set(scopes.map((scope) => (clients.has(scope.id) ? 'client' : 'project')));
+  const mixed = terms.size > 1;
+  useEffect(() => {
+    if (requested === 'choose') {
+      projectsIntro.current?.focus({ preventScroll: true });
+      projectsIntro.current?.scrollIntoView({ block: 'center' });
+    }
+  }, [requested]);
   const { reload } = useSession();
   const [source, setSource] = useState<ScopeSource>('new');
   const [name, setName] = useState('');
@@ -1361,7 +1323,12 @@ function ScopesTab() {
     <>
       <Group title={t('settings.tab.scopes')}>
         {scopes.map((scope) => (
-          <ScopeRow key={scope.id} scope={scope} onDone={reload} />
+          <ScopeRow
+            key={scope.id}
+            scope={scope}
+            onDone={reload}
+            onSettingsChanged={onScopeSettingsChanged}
+          />
         ))}
       </Group>
 
@@ -1370,10 +1337,31 @@ function ScopesTab() {
         Fins ara només es podien crear des del `+` de la barra superior, que és el lloc on
         es va a fer coses i no a configurar-les. Un projecte és estructura, com un àmbit.
       */}
-      <Group title={t('settings.projects')}>
-        <p style={HINT}>{t('settings.projectsHelp')}</p>
+      <Group
+        title={t(
+          mixed
+            ? 'settings.projectsMixed'
+            : terms.has('client')
+              ? 'settings.noun.client'
+              : 'settings.projects',
+        )}
+      >
+        <p tabIndex={-1} ref={projectsIntro} style={HINT}>
+          {t(
+            mixed
+              ? 'settings.projectsMixedHelp'
+              : terms.has('client')
+                ? 'settings.projectsHelp.client'
+                : 'settings.projectsHelp',
+          )}
+        </p>
         {scopes.map((scope) => (
-          <ProjectsOfScope key={scope.id} scope={scope} />
+          <ScopeProjects
+            key={scope.id}
+            scope={scope}
+            noun={clients.has(scope.id) ? 'client' : 'project'}
+            focus={requested === scope.id}
+          />
         ))}
       </Group>
 
