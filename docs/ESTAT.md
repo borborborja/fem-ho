@@ -3,9 +3,47 @@
 Què hi ha, què s'ha verificat i **què encara no hi és**. Es manté al dia amb el codi:
 una llista d'estat que exagera és pitjor que no tenir-ne cap.
 
-Data de l'última verificació completa: **2026-11-19**.
+Darrera verificació dels fluxos següents el **26 de desembre de 2026**.
 
 ---
+
+## Cerca, calendari, llistes i configuració · canvis pendents de publicar
+
+La cerca descarta resultats desfasats, permet recuperar-se d'un error i
+carrega més resultats a petició. Al tauler i al calendari, triar projectes
+d'un àmbit manté visibles les tasques dels altres àmbits sense filtre. Les
+dates sense hora respecten el final del dia al fus del perfil. Els casos de
+prova del filtre, les dates i l'afegida ràpida són comuns a la web i Android.
+
+A la web, el menú **+** permet crear una llista en una tasca nova o existent.
+La fitxa conserva els canvis si el desament falla i avisa abans de descartar-los.
+Es pot passar de la cita o del correu a la tasca amb el dia, el projecte i
+la tipologia corresponents. A Android es pot obrir una llista pinejada a
+l'altura del primer element i comprovar-ne el progrés des del menú.
+
+Els enllaços públics poden donar accés a una tasca o a una sola llista.
+El navegador presenta el comprovant de la visita per a les accions següents.
+Marcar ítems o comentar dins de la mateixa visita no esgota el límit d'entrades.
+El compte propietari pot consultar els accessos i revocar l'enllaç.
+
+A Android, els canvis de projecte o client arriben als selectors a través
+de Room. El perfil desa el nom i recupera la preferència de Gravatar.
+El canvi de contrasenya del compte manté oberta la sessió que l'ha confirmat
+i tanca les altres. Els comptes sense permisos d'administració poden triar
+persones dels àmbits compartits sense consultar el directori d'administració.
+
+La base local d'Android migra de Room 8 a 9 per
+recordar si l'àmbit exigeix tipologia. No cal migrar la base del servidor.
+Les noves accions dels convidats requereixen el servidor actualitzat.
+
+En l'entorn local han passat les 18 comprovacions del projecte i 1.504
+proves amb SQLite i PostgreSQL. La prova que comprova els índexs dels
+adjunts després de reconstruir la taula només s'executa a SQLite.
+També han passat 332 proves de Chromium,
+168 proves de Kotlin i 24 proves instrumentades a cadascun dels emuladors
+d'Android 14 i 16. La instal·lació en un volum buit amb Podman ha superat
+les 13 comprovacions. Queden pendents les proves en un telèfon físic
+i la publicació d'aquesta versió.
 
 ## Foto de perfil i botó IA a Fet · 0.30.2
 

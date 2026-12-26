@@ -49,8 +49,11 @@ La capçalera s'organitza en files compactes.
 
 1. El wordmark obre el Tauler general. La mateixa fila conté la cerca, l'accés a Ajustos i, quan pertoquen, el commutador d'IA i el recompte d'operacions pendents.
 2. Dues pestanyes a amplada completa permeten passar de Tasques a Calendari.
-3. Els xips dels àmbits visibles es desplacen horitzontalment. Al tauler, Projectes queda ancorat a la dreta quan algun àmbit actiu té projectes. Obre un selector opac, ancorat al botó, amb caselles agrupades per àmbit. Si un àmbit queda sense cap projecte seleccionat, s'hi veuen totes les tasques ([decisió P7](14-decisions.md)).
-4. Les llistes pinejades apareixen sota els xips quan n'hi ha. Mostren el nom i el progrés, i obren la tasca que les conté.
+3. Els xips dels àmbits visibles es desplacen horitzontalment. Al tauler i al calendari, el filtre de projectes o clients queda ancorat a la dreta quan algun àmbit actiu té projectes. Obre un selector opac, ancorat al botó, amb caselles agrupades per àmbit. Si un àmbit queda sense cap projecte seleccionat, s'hi veuen totes les tasques ([decisió P7](14-decisions.md)).
+4. Les llistes pinejades apareixen sota els xips quan n'hi ha. El menú mostra la tasca, el nom de la llista i el progrés. La drecera obre la fitxa a l'altura de la llista. Es pot pinejar o despinejar des de la targeta i des de la fitxa.
+
+La cerca es pot buidar, repetir si falla i ampliar amb les pàgines següents.
+Quan canvia la consulta es descarten els resultats antics.
 
 El Registre i les Estadístiques de dedicació es consulten a la web. Els canvis de tasca fets des d'Android continuen alimentant el seguiment de dedicació. En actualitzar, la navegació recupera els destins vàlids de la pila i els antics intents dels informes obren el tauler.
 
@@ -98,9 +101,14 @@ accions de la targeta comparteixen fila amb les metadades o amb **Llistes**.
 
 ### Afegida ràpida
 
-Camp al peu de la columna. L'autocompletat de `@` i `#` surt en un full ancorat sobre el teclat, no en un desplegable flotant: en mòbil un popup sota el cursor queda tapat pel teclat.
+Els xips reversibles permeten revisar l'àmbit i el projecte (`#`), la
+persona (`@`) i la tipologia (`$`). El parser de Kotlin comparteix els casos
+de prova amb la web, inclosos els modes d'IA. Una tipologia obligatòria es
+pot triar al formulari sense haver d'escriure el títol de nou.
 
-El xip reversible es manté.
+A la fitxa, els selectors de data i hora respecten el fus del perfil. Els
+terminis sense hora es desen al final del dia escollit, fins i tot en un
+canvi d'horari d'estiu.
 
 ### Subtasques
 
@@ -123,7 +131,10 @@ Scroll vertical, sense rail lateral (no hi cap).
 
 **Diari**: llista d'esdeveniments i tasques.
 
-Sota el calendari, en scroll: la secció del dia seleccionat i la de "Sense dia", cadascuna amb el seu camp d'afegida. **És el mateix component que l'Inbox** (P4).
+Les cites i els correus tenen una fitxa de detall. Des del calendari o des
+de la bústia es poden convertir en tasca, treure de la bústia i recuperar.
+El filtre de projectes funciona per àmbit i comparteix la selecció amb el
+tauler. La conversió conserva el dia i demana la tipologia si és obligatòria.
 
 ---
 
@@ -131,9 +142,13 @@ Sota el calendari, en scroll: la secció del dia seleccionat i la de "Sense dia"
 
 Capçalera pròpia: `‹` i "Ajustos". **Res de switch ni de chips d'àmbit** (brief línia 41).
 
-Les pestanyes són una fila de píndoles desplaçable horitzontalment. Contingut en scroll vertical amb `SettingsGroup` de densitat `mobile`.
+La fila de pestanyes manté visible la pestanya seleccionada. Cada pestanya
+s'obre al principi del contingut.
 
-Les mateixes pestanyes que a la web. La de **MCP i API** ha de poder ensenyar el token amb un botó de copiar i un codi QR, que en mòbil és molt més pràctic.
+- **Àmbits** permet crear projectes o clients. L'esborrat requereix confirmació i deixa les tasques sense projecte. Els selectors llegeixen els canvis des de Room.
+- **Perfil** permet desar el nom, triar si es vol utilitzar Gravatar i canviar la contrasenya. Les contrasenyes queden emmascarades i fora de l'estat que es desa en girar el dispositiu.
+- **Compartits** mostra el títol de la destinació i les visites. Permet revocar l'enllaç amb confirmació. Des de la fitxa es pot compartir la tasca sencera o una sola llista.
+- **MCP i API** permet crear, restringir i revocar credencials. El secret només es mostra en crear-lo.
 
 El selector de tema de General inclou **Alt contrast** i **Tinta electrònica**. La tria
 es desa al dispositiu i la comparteixen l'app i els ginys. Alt contrast segueix el tema
