@@ -21,6 +21,9 @@ test("la tasca delegada neix a l'àmbit i al projecte del tauler amb tots els ca
   page,
 }) => {
   const { headers } = await setup(page, 'create');
+  await expect(
+    await page.request.patch('/api/v1/auth/me', { headers, data: { timezone: 'Europe/Madrid' } }),
+  ).toBeOK();
   const scopeResponse = await page.request.post('/api/v1/scopes', {
     headers,
     data: { name: 'Feina delegada', color: '--plou-blue' },
@@ -97,7 +100,7 @@ test("la tasca delegada neix a l'àmbit i al projecte del tauler amb tots els ca
     description: 'Una descripció per al projecte',
     due_date: '2031-05-04',
     due_time: '09:35',
-    deadline: '2031-05-05T23:59:59.000Z',
+    deadline: '2031-05-05T21:59:59.999Z',
     rrule: 'FREQ=WEEKLY',
     recurrence_mode: 'completion',
     ai_instructions: 'Revisa primer les notes del projecte.',
@@ -108,6 +111,9 @@ test("editar el títol conserva les instruccions i l'instant exacte de la data l
   page,
 }) => {
   const { headers, scopes } = await setup(page, 'edit');
+  await expect(
+    await page.request.patch('/api/v1/auth/me', { headers, data: { timezone: 'Europe/Madrid' } }),
+  ).toBeOK();
   const created = await page.request.post('/api/v1/tasks', {
     headers,
     data: { scope_id: scopes[0]!.id, title: 'Títol anterior' },
@@ -115,7 +121,7 @@ test("editar el títol conserva les instruccions i l'instant exacte de la data l
   expect(created.status()).toBe(201);
   const { id } = (await created.json()) as Task;
   const url = `/api/v1/tasks/${id}`;
-  const deadline = '2031-05-05T14:37:15.000Z';
+  const deadline = '2031-05-05T23:37:15.000Z';
   const seeded = await page.request.patch(url, {
     headers,
     data: { ai_mode: 'assisted', ai_instructions: 'Text existent', deadline },
@@ -124,6 +130,7 @@ test("editar el títol conserva les instruccions i l'instant exacte de la data l
 
   await page.goto('/');
   await page.getByTestId(`task-${id}`).getByText('Títol anterior').click();
+  await expect(page.getByTestId('task-deadline')).toHaveValue('2031-05-06');
   await expect(page.getByTestId('task-ai-instructions')).toHaveValue('Text existent');
   const concurrent = await page.request.patch(url, {
     headers,
@@ -156,6 +163,36 @@ test("editar el títol conserva les instruccions i l'instant exacte de la data l
   await page.getByTestId('task-discard').click();
   await expect(page.getByTestId('task-modal')).toHaveCount(0);
   await expect(page.getByTestId(`task-${id}`).getByText('Títol corregit')).toBeVisible();
+});
+
+test('la data límit pot caure en un altre dia UTC i es pot treure sense canviar la data de feina', async ({
+  page,
+}) => {
+  const { headers, scopes } = await setup(page, 'deadline');
+  await expect(
+    await page.request.patch('/api/v1/auth/me', {
+      headers,
+      data: { timezone: 'America/New_York' },
+    }),
+  ).toBeOK();
+  const response = await page.request.post('/api/v1/tasks', {
+    headers,
+    data: { scope_id: scopes[0]!.id, title: 'Revisió', due_date: '2027-03-10' },
+  });
+  const { id } = (await response.json()) as Task;
+  for (const [before, after, instant] of [
+    ['', '2027-03-14', '2027-03-15T03:59:59.999Z'],
+    ['2027-03-14', '', null],
+  ] as const) {
+    await page.goto(`/?task=${id}`);
+    const field = page.getByTestId('task-deadline');
+    await expect(field).toHaveValue(before);
+    await field.fill(after);
+    await page.getByTestId('task-save').click();
+    await expect(page.getByTestId('task-modal')).toHaveCount(0);
+    const saved = await page.request.get(`/api/v1/tasks/${id}`, { headers });
+    expect(await saved.json()).toMatchObject({ deadline: instant, due_date: '2027-03-10' });
+  }
 });
 
 test("l'afegida ràpida del tauler desa el mode d'IA que indica el sigil", async ({ page }) => {

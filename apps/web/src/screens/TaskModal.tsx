@@ -16,6 +16,8 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 're
 import {
   dateTime,
   getLocale,
+  lastInstantOfDay,
+  localDateOf,
   relativeTime,
   shortTime,
   SOURCES,
@@ -168,11 +170,6 @@ function emptyToNull(value: string | undefined): string | null | undefined {
   return value === '' ? null : value;
 }
 
-function deadlineForDay(value: string | undefined): string | null | undefined {
-  if (value === undefined) return undefined;
-  return value === '' ? null : `${value}T23:59:59.000Z`;
-}
-
 /**
  * Les repeticions que una tasca domèstica fa servir.
  *
@@ -198,7 +195,11 @@ export function TaskModal({
   onShare,
   onOpenList,
 }: TaskModalProps) {
-  const { scopes, projects, people } = useSessionData();
+  const { scopes, projects, people, profile } = useSessionData();
+  const deadlineForDay = (value: string | undefined): string | null | undefined => {
+    if (value === undefined) return undefined;
+    return value === '' ? null : lastInstantOfDay(profile.timezone, value);
+  };
   const creating = create !== undefined;
   const completion = useTimeCompletion();
 
@@ -311,7 +312,7 @@ export function TaskModal({
           description: data.description ?? '',
           due_date: data.due_date ?? '',
           due_time: data.due_time ?? '',
-          deadline: (data.deadline ?? '').slice(0, 10),
+          deadline: data.deadline ? localDateOf(profile.timezone, new Date(data.deadline)) : '',
           rrule: data.rrule ?? '',
           recurrence_mode: data.recurrence_mode === 'completion' ? 'completion' : 'schedule',
           ai_mode: data.ai_mode,

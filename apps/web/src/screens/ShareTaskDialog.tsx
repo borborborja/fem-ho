@@ -7,7 +7,7 @@
  */
 
 import { useState } from 'react';
-import { localDayBounds, t } from '@fem-ho/contracts';
+import { lastInstantOfDay, t } from '@fem-ho/contracts';
 import { ShareDialog, type SharePermission } from '@fem-ho/design-system/femho';
 import { useSessionData } from '../app/session.js';
 import { api, failureText } from '../app/api.js';
@@ -35,12 +35,7 @@ export function ShareTaskDialog({ taskId, onClose }: ShareTaskDialogProps) {
       require_name: requireName,
       password: password === '' ? undefined : password,
       // Una data sense hora és tot el dia: es tanca al final, no al principi.
-      expires_at:
-        expiresAt === ''
-          ? null
-          : new Date(
-              Date.parse(localDayBounds(profile.timezone, expiresAt).endUTC) - 1,
-            ).toISOString(),
+      expires_at: expiresAt === '' ? null : lastInstantOfDay(profile.timezone, expiresAt),
       max_views: maxViews === '' ? null : Number(maxViews),
     });
     // Si la instància no té URL base configurada l'API retorna /s/…, inútil fora d'aquesta pestanya.
