@@ -12,6 +12,7 @@ export interface ShareDialogLabels {
   passwordPlaceholder: string;
   expiresAt: string;
   maxViews: string;
+  url: string;
   requireName: string;
   onceWarning: string;
   create: string;
@@ -29,6 +30,7 @@ export interface ShareDialogProps extends Omit<HTMLAttributes<HTMLDialogElement>
   password?: string | undefined;
   onPasswordChange?: (value: string) => void | undefined;
   expiresAt?: string | undefined;
+  today?: string | undefined;
   onExpiresAtChange?: (value: string) => void | undefined;
   maxViews?: string | undefined;
   onMaxViewsChange?: (value: string) => void | undefined;

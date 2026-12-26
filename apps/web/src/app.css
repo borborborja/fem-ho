@@ -1494,3 +1494,33 @@ dialog[data-testid='share-dialog']::backdrop {
   text-underline-offset: 3px;
   text-align: start;
 }
+
+.share-entry {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+  padding-top: 12px;
+  border-top: 1px solid var(--card-border);
+  overflow-wrap: anywhere;
+  color: var(--ink-soft);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.share-entry strong {
+  color: var(--ink);
+}
+.share-entry-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+}
+.share-entry-actions button {
+  color: var(--danger-text);
+}
+.share-entry summary {
+  cursor: pointer;
+  padding-block: 8px;
+  color: var(--plou-blue-ink);
+}

@@ -19,6 +19,7 @@ export function ShareDialog({
   password = '',
   onPasswordChange,
   expiresAt = '',
+  today,
   onExpiresAtChange,
   maxViews = '',
   onMaxViewsChange,
@@ -80,7 +81,13 @@ export function ShareDialog({
       }}
       {...rest}
     >
-      <div
+      <form
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (!busy && createdUrl === undefined) onCreate?.();
+        }}
         style={{
           width: '100%',
           maxWidth: 420,
@@ -112,6 +119,7 @@ export function ShareDialog({
             {field(
               labels.permission,
               <select
+                disabled={busy}
                 value={permission}
                 onChange={(event) => onPermissionChange?.(event.target.value)}
                 style={inputStyle}
@@ -127,6 +135,8 @@ export function ShareDialog({
               labels.password,
               <input
                 type="password"
+                autoComplete="new-password"
+                disabled={busy}
                 value={password}
                 placeholder={labels.passwordPlaceholder}
                 onChange={(event) => onPasswordChange?.(event.target.value)}
@@ -146,6 +156,8 @@ export function ShareDialog({
                 labels.expiresAt,
                 <input
                   type="date"
+                  disabled={busy}
+                  min={today}
                   value={expiresAt}
                   onChange={(event) => onExpiresAtChange?.(event.target.value)}
                   style={inputStyle}
@@ -155,8 +167,9 @@ export function ShareDialog({
               {field(
                 labels.maxViews,
                 <input
-                  type="number"
-                  min="1"
+                  type="text"
+                  inputMode="numeric"
+                  disabled={busy}
                   value={maxViews}
                   onChange={(event) => onMaxViewsChange?.(event.target.value)}
                   style={inputStyle}
@@ -168,6 +181,7 @@ export function ShareDialog({
             <label style={{ display: 'flex', alignItems: 'center', gap: 9, fontSize: 12.5 }}>
               <input
                 type="checkbox"
+                disabled={busy}
                 checked={requireName}
                 onChange={(event) => onRequireNameChange?.(event.target.checked)}
                 data-testid="share-require-name"
@@ -179,6 +193,7 @@ export function ShareDialog({
           <div style={{ display: 'grid', gap: 9 }}>
             <input
               readOnly
+              aria-label={labels.url}
               value={createdUrl}
               data-testid="share-url"
               onFocus={(event) => event.currentTarget.select()}
@@ -212,8 +227,7 @@ export function ShareDialog({
           </button>
           {createdUrl === undefined ? (
             <button
-              type="button"
-              onClick={onCreate}
+              type="submit"
               disabled={busy}
               className="plou-btn plou-btn-primary"
               data-testid="share-create"
@@ -231,7 +245,7 @@ export function ShareDialog({
             </button>
           )}
         </div>
-      </div>
+      </form>
     </dialog>
   );
 }

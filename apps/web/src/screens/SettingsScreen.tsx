@@ -47,10 +47,10 @@ import type {
   Member,
   Project,
   Scope,
-  ShareSummary,
   Theme,
   UpdateStatus,
 } from '../app/types.js';
+import { ShareList } from './ShareList.js';
 import { ErrorBanner } from './BoardScreen.js';
 import { GoogleMailPanel } from './GoogleMailPanel.js';
 import {
@@ -234,7 +234,11 @@ export function SettingsScreen() {
           {tab === 'mcp' ? <ExternalAccessPanel onGoToAgent={() => setTab('ai')} /> : null}
           {tab === 'ai' ? <AiTab /> : null}
           {tab === 'aiTasks' ? <TaskAiSettingsPanel onConnect={() => setTab('mcp')} /> : null}
-          {tab === 'shares' ? <SharesTab /> : null}
+          {tab === 'shares' ? (
+            <Group title={t('settings.tab.shares')}>
+              <ShareList />
+            </Group>
+          ) : null}
           {tab === 'profile' ? <ProfileTab /> : null}
           {tab === 'admin' ? <AdminTab /> : null}
         </section>
@@ -2325,70 +2329,6 @@ function AgentRow({
           />
         ) : null}
       </div>
-    </div>
-  );
-}
-
-function SharesTab() {
-  const shares = useApi<{ data: ShareSummary[] }>('/api/v1/shares');
-
-  return (
-    <Group title={t('settings.tab.shares')}>
-      {(shares.data?.data ?? []).length === 0 ? (
-        <EmptyState>{t('settings.empty.shares')}</EmptyState>
-      ) : (
-        (shares.data?.data ?? []).map((share) => (
-          <div key={share.id} style={{ display: 'grid', gap: 4 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 12.5 }}>
-              <span style={{ fontWeight: 600 }}>{t(`share.permission.${share.permission}`)}</span>
-              <span style={{ color: 'var(--ink-faint)' }}>
-                {share.view_count} · {share.revoked_at === null ? '' : t('share.revoked')}
-              </span>
-              {share.revoked_at === null ? (
-                <button
-                  type="button"
-                  data-testid={`share-revoke-${share.id}`}
-                  onClick={() => {
-                    void api.delete(`/api/v1/shares/${share.id}`).then(() => {
-                      shares.reload();
-                    });
-                  }}
-                  style={{
-                    border: 'none',
-                    background: 'transparent',
-                    font: 'inherit',
-                    fontSize: 12,
-                    cursor: 'pointer',
-                    color: 'var(--danger-text)',
-                  }}
-                >
-                  {t('share.revoke')}
-                </button>
-              ) : null}
-            </div>
-            <ShareAccesses shareId={share.id} />
-          </div>
-        ))
-      )}
-    </Group>
-  );
-}
-
-function ShareAccesses({ shareId }: { shareId: string }) {
-  const accesses = useApi<{ data: { id: string; label: string; last_seen: string }[] }>(
-    `/api/v1/shares/${shareId}/accesses`,
-  );
-  const rows = accesses.data?.data ?? [];
-  if (rows.length === 0) return null;
-
-  return (
-    <div style={{ paddingLeft: 14, display: 'grid', gap: 3 }}>
-      {rows.map((access) => (
-        <span key={access.id} style={{ fontSize: 11.5, color: 'var(--ink-faint)' }}>
-          {/* Pseudònim sempre: no hi ha cap columna d'IP enlloc (D10). */}
-          {access.label} · {access.last_seen.slice(0, 10)}
-        </span>
-      ))}
     </div>
   );
 }

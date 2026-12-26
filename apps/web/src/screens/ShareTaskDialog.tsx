@@ -7,7 +7,13 @@
  */
 
 import { useState } from 'react';
-import { lastInstantOfDay, t } from '@fem-ho/contracts';
+import {
+  isShareViewLimit,
+  lastInstantOfDay,
+  localDateOf,
+  MIN_SHARE_PASSWORD_LENGTH,
+  t,
+} from '@fem-ho/contracts';
 import { ShareDialog, type SharePermission } from '@fem-ho/design-system/femho';
 import { useSessionData } from '../app/session.js';
 import { api, failureText } from '../app/api.js';
@@ -27,6 +33,16 @@ export function ShareTaskDialog({ taskId, onClose }: ShareTaskDialogProps) {
   const [expiresAt, setExpiresAt] = useState('');
   const [maxViews, setMaxViews] = useState('');
   const [url, setUrl] = useState<string | undefined>(undefined);
+  const [submitted, setSubmitted] = useState(false);
+  const today = localDateOf(profile.timezone, new Date());
+  const invalid =
+    password && password.length < MIN_SHARE_PASSWORD_LENGTH
+      ? t('error.weak-share-password', { min: MIN_SHARE_PASSWORD_LENGTH })
+      : expiresAt && expiresAt < today
+        ? t('share.pastDate')
+        : maxViews && (!/^\d+$/.test(maxViews) || !isShareViewLimit(Number(maxViews)))
+          ? t('error.invalid-share-views')
+          : undefined;
 
   const create = useMutation(async () => {
     const result = await api.post<{ url: string }>('/api/v1/shares', {
@@ -40,6 +56,7 @@ export function ShareTaskDialog({ taskId, onClose }: ShareTaskDialogProps) {
     });
     // Si la instància no té URL base configurada l'API retorna /s/…, inútil fora d'aquesta pestanya.
     setUrl(new URL(result.url, window.location.origin).href);
+    setPassword('');
   });
 
   const copy = async () => {
@@ -65,6 +82,7 @@ export function ShareTaskDialog({ taskId, onClose }: ShareTaskDialogProps) {
         passwordPlaceholder: t('share.passwordPlaceholder'),
         expiresAt: t('share.expiresAt'),
         maxViews: t('share.maxViews'),
+        url: t('share.url'),
         requireName: t('share.requireName'),
         onceWarning: t('share.onceWarning'),
         create: t('nav.create'),
@@ -78,19 +96,25 @@ export function ShareTaskDialog({ taskId, onClose }: ShareTaskDialogProps) {
       password={password}
       onPasswordChange={setPassword}
       expiresAt={expiresAt}
+      today={today}
       onExpiresAtChange={setExpiresAt}
       maxViews={maxViews}
       onMaxViewsChange={setMaxViews}
       createdUrl={url}
       busy={create.busy}
       error={
-        create.error
-          ? failureText(create.error)
-          : copied === false
-            ? t('share.copyFailed')
-            : undefined
+        submitted && invalid
+          ? invalid
+          : create.error
+            ? failureText(create.error)
+            : copied === false
+              ? t('share.copyFailed')
+              : undefined
       }
-      onCreate={() => void create.run()}
+      onCreate={() => {
+        setSubmitted(true);
+        if (!invalid && !create.busy) void create.run();
+      }}
       onCopy={() => void copy()}
       onClose={onClose}
     />
