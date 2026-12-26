@@ -9,17 +9,20 @@
  * **No s'amaga res: es plega**, que és el mateix criteri que la columna Fet.
  */
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { t } from '@fem-ho/contracts';
 import { v7 as uuidv7 } from 'uuid';
-import { ChecklistRow, EmptyState } from '@fem-ho/design-system/femho';
-import { api } from '../app/api.js';
-import { useApi } from '../app/useApi.js';
+import { EditableCheckRow } from '../board/SubtaskRow.js';
+import { EmptyState } from '@fem-ho/design-system/femho';
+import { api, failureText } from '../app/api.js';
+import { useApi, useMutation } from '../app/useApi.js';
 import type { Checklist } from '../app/types.js';
 import { ErrorBanner } from './BoardScreen.js';
 
 export interface ListScreenProps {
   checklistId: string;
+  reloadKey: number;
+  onChanged: () => void;
   onOpenTask: (id: string) => void;
   /** Sortir de la llista i tornar al tauler, que és d'on s'hi arriba. */
   onBack: () => void;
@@ -27,8 +30,21 @@ export interface ListScreenProps {
 
 type View = Checklist & { task_title: string };
 
-export function ListScreen({ checklistId, onOpenTask, onBack }: ListScreenProps) {
-  const list = useApi<View>(`/api/v1/checklists/${checklistId}`);
+export function ListScreen({
+  checklistId,
+  reloadKey,
+  onChanged,
+  onOpenTask,
+  onBack,
+}: ListScreenProps) {
+  const path = `/api/v1/checklists/${checklistId}`;
+  const list = useApi<View>(path, [reloadKey]);
+  const input = useRef<HTMLInputElement>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const refresh = () => {
+    list.reload();
+    onChanged();
+  };
   const [text, setText] = useState('');
   const [completedOpen, setCompletedOpen] = useState(false);
   const [askUnpin, setAskUnpin] = useState(false);
@@ -39,32 +55,53 @@ export function ListScreen({ checklistId, onOpenTask, onBack }: ListScreenProps)
   const done = items.filter((item) => item.done);
   const inline = data?.show_completed_inline !== false;
 
-  const toggle = async (itemId: string, next: boolean): Promise<void> => {
+  const update = async (itemId: string, change: { done?: boolean; title?: string }) => {
     const result = await api.patch<{ cascade: { checklist_completed: boolean } }>(
       `/api/v1/checklist-items/${itemId}`,
-      { done: next },
+      { done: change.done, text: change.title },
     );
-    // En completar-se una llista pinejada es PROPOSA despinejar-la, no es fa (P1):
-    // despinejar-la sola seria decidir per l'usuari.
-    if (result.cascade.checklist_completed && data?.pinned === true) setAskUnpin(true);
-    list.reload();
+    // En completar-se una llista pinejada es proposa despinejar-la, no es fa (P1).
+    if (change.done !== undefined)
+      setAskUnpin(result.cascade.checklist_completed && data?.pinned === true);
+    refresh();
   };
-
-  const add = async (): Promise<void> => {
-    if (text.trim() === '') return;
-    await api.post(`/api/v1/checklists/${checklistId}/items`, { id: uuidv7(), text: text.trim() });
-    setText('');
-    list.reload();
+  const remove = async (id: string) => {
+    await api.delete(`/api/v1/checklist-items/${id}`);
+    setAskUnpin(false);
+    refresh();
   };
-
+  const pin = useMutation(async (next: boolean) => {
+    const call = next ? api.post : api.delete;
+    await call(`${path}/pin`);
+    setAskUnpin(false);
+    refresh();
+  });
+  const modify = useMutation(async (fields: { name?: string; show_completed_inline?: boolean }) => {
+    await api.patch(path, fields);
+    if (fields.name !== undefined) setRenaming(null);
+    refresh();
+  });
+  const add = useMutation(async () => {
+    const written = text;
+    await api.post(`${path}/items`, { id: uuidv7(), text: written.trim() });
+    // La resposta anterior pot arribar quan la persona ja ha començat el següent ítem.
+    setText((current) => (current === written ? '' : current));
+    setAskUnpin(false);
+    refresh();
+  });
+  const submit = () => {
+    if (!text.trim() || add.busy) return;
+    void add.run();
+    input.current?.focus();
+  };
   const row = (item: { id: string; text: string; done: boolean }, strike: boolean) => (
-    <ChecklistRow
+    <EditableCheckRow
       key={item.id}
-      text={item.text}
-      done={item.done}
-      strikeWhenDone={strike}
-      toggleLabel={t('checklist.toggleItem', { text: item.text })}
-      onToggle={() => void toggle(item.id, !item.done)}
+      kind="item"
+      value={{ id: item.id, title: item.text, done: item.done }}
+      strike={strike}
+      onUpdate={(base, change) => update(base.id, change)}
+      onDelete={() => remove(item.id)}
     />
   );
 
@@ -73,6 +110,8 @@ export function ListScreen({ checklistId, onOpenTask, onBack }: ListScreenProps)
       data-testid="list-screen"
       style={{
         maxWidth: 720,
+        gridTemplateColumns: 'minmax(0,1fr)',
+        overflowWrap: 'anywhere',
         margin: '0 auto',
         display: 'grid',
         gap: 14,
@@ -80,6 +119,12 @@ export function ListScreen({ checklistId, onOpenTask, onBack }: ListScreenProps)
       }}
     >
       {list.error !== undefined ? <ErrorBanner onRetry={list.reload} /> : null}
+      {(pin.error || modify.error) && (
+        <div role="alert" className="task-error">
+          {failureText(pin.error ?? modify.error)}
+        </div>
+      )}
+      {list.loading && <div role="status">{t('state.loading')}</div>}
 
       <div>
         {/*
@@ -107,37 +152,92 @@ export function ListScreen({ checklistId, onOpenTask, onBack }: ListScreenProps)
           {t('nav.backToBoard')}
         </button>
 
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
-          <h1 style={{ margin: 0, fontSize: 21, fontWeight: 800, color: 'var(--ink)' }}>
-            {data?.name ?? ''}
-          </h1>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          {renaming === null ? (
+            <h1 style={{ margin: 0, fontSize: 21, fontWeight: 800, color: 'var(--ink)' }}>
+              {data?.name ?? ''}
+            </h1>
+          ) : (
+            <form
+              className="checklist-actions"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (renaming.trim() && !modify.busy) void modify.run({ name: renaming.trim() });
+              }}
+            >
+              <input
+                autoFocus
+                className="plou-input"
+                aria-label={t('checklist.name')}
+                value={renaming}
+                onChange={(event) => setRenaming(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape') setRenaming(null);
+                }}
+              />
+              <button
+                type="button"
+                className="plou-btn plou-btn-ghost"
+                onClick={() => setRenaming(null)}
+              >
+                {t('nav.cancel')}
+              </button>
+              <button
+                type="submit"
+                className="plou-btn plou-btn-primary"
+                disabled={modify.busy || !renaming.trim()}
+              >
+                {t('nav.save')}
+              </button>
+            </form>
+          )}
           {/* El mateix progrés que el menú de la xinxeta, perquè les dues coses coincideixin. */}
           {data === undefined ? null : (
-            <span data-testid="list-progress" style={{ fontSize: 12, color: 'var(--ink-faint)' }}>
+            <span
+              data-testid="list-progress"
+              aria-live="polite"
+              style={{ fontSize: 12, color: 'var(--ink-soft)' }}
+            >
               {t('nav.pinnedProgress', {
                 done: (data.items ?? []).filter((item) => item.done).length,
                 total: (data.items ?? []).length,
               })}
             </span>
           )}
+          {data && renaming === null && (
+            <div className="checklist-actions" style={{ marginInlineStart: 'auto' }}>
+              <button
+                type="button"
+                data-testid="list-rename"
+                className="plou-btn plou-btn-ghost"
+                onClick={() => setRenaming(data.name)}
+              >
+                {t('nav.rename')}
+              </button>
+              <button
+                type="button"
+                data-testid="list-pin"
+                className="plou-btn plou-btn-ghost"
+                aria-pressed={data.pinned}
+                disabled={pin.busy}
+                onClick={() => void pin.run(!data.pinned)}
+              >
+                {t(data.pinned ? 'checklist.unpinAction' : 'checklist.pin')}
+              </button>
+            </div>
+          )}
         </div>
         {data === undefined ? null : (
-          <button
-            type="button"
-            data-testid="list-breadcrumb"
-            onClick={() => onOpenTask(data.task_id)}
-            style={{
-              border: 'none',
-              background: 'transparent',
-              padding: '4px 0 0',
-              cursor: 'pointer',
-              font: 'inherit',
-              fontSize: 12,
-              color: 'var(--ink-faint)',
-            }}
-          >
-            {data.task_title}
-          </button>
+          <div className="checklist-parent-link">
+            {t('checklist.parent')} ·{' '}
+            <button
+              type="button"
+              data-testid="list-breadcrumb"
+              onClick={() => onOpenTask(data.task_id)}
+            >
+              {data.task_title}
+            </button>
+          </div>
         )}
       </div>
 
@@ -158,6 +258,8 @@ export function ListScreen({ checklistId, onOpenTask, onBack }: ListScreenProps)
           borderRadius: 100,
           background: 'var(--ghost-bg)',
           width: 'fit-content',
+          maxWidth: '100%',
+          boxSizing: 'border-box',
         }}
       >
         {(
@@ -171,12 +273,9 @@ export function ListScreen({ checklistId, onOpenTask, onBack }: ListScreenProps)
             type="button"
             role="tab"
             aria-selected={inline === option.key}
+            disabled={!data || modify.busy}
             onClick={() => {
-              void api
-                .patch(`/api/v1/checklists/${checklistId}`, { show_completed_inline: option.key })
-                .then(() => {
-                  list.reload();
-                });
+              if (inline !== option.key) void modify.run({ show_completed_inline: option.key });
             }}
             style={{
               padding: '6px 14px',
@@ -213,6 +312,7 @@ export function ListScreen({ checklistId, onOpenTask, onBack }: ListScreenProps)
             <button
               type="button"
               data-testid="list-completed-section"
+              aria-expanded={completedOpen}
               onClick={() => setCompletedOpen(!completedOpen)}
               style={{
                 border: 'none',
@@ -233,24 +333,41 @@ export function ListScreen({ checklistId, onOpenTask, onBack }: ListScreenProps)
           </div>
         ) : null}
 
-        <div style={{ paddingTop: 10 }}>
-          <input
-            className="plou-input"
-            data-testid="list-add"
-            value={text}
-            placeholder={t('checklist.addItem')}
-            onChange={(event) => setText(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key !== 'Enter') return;
+        {data && (
+          <form
+            className="checklist-add"
+            onSubmit={(event) => {
               event.preventDefault();
-              // `Enter` afegeix i MANTÉ EL FOCUS, per poder-ne encadenar (docs/02 §6).
-              void add();
+              submit();
             }}
-          />
-        </div>
+          >
+            <input
+              ref={input}
+              className="plou-input"
+              data-testid="list-add"
+              aria-label={t('checklist.addItem')}
+              value={text}
+              placeholder={t('checklist.addItem')}
+              onChange={(event) => setText(event.target.value)}
+            />
+            <button
+              type="submit"
+              className="plou-btn plou-btn-primary"
+              data-testid="list-add-submit"
+              disabled={!text.trim() || add.busy}
+            >
+              {t('nav.add')}
+            </button>
+          </form>
+        )}
+        {add.error && (
+          <div role="alert" className="task-error">
+            {failureText(add.error)}
+          </div>
+        )}
       </div>
 
-      {askUnpin ? (
+      {askUnpin && data?.pinned && !pending.length && done.length > 0 ? (
         <div
           role="status"
           data-testid="list-unpin-prompt"
@@ -258,6 +375,7 @@ export function ListScreen({ checklistId, onOpenTask, onBack }: ListScreenProps)
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
+            flexWrap: 'wrap',
             gap: 12,
             padding: '10px 14px',
             borderRadius: 12,
@@ -271,12 +389,8 @@ export function ListScreen({ checklistId, onOpenTask, onBack }: ListScreenProps)
             <button
               type="button"
               data-testid="list-unpin"
-              onClick={() => {
-                void api.delete(`/api/v1/checklists/${checklistId}/pin`).then(() => {
-                  setAskUnpin(false);
-                  list.reload();
-                });
-              }}
+              disabled={pin.busy}
+              onClick={() => void pin.run(false)}
               style={{
                 border: 'none',
                 background: 'transparent',

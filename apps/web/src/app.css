@@ -1365,3 +1365,132 @@ dialog[data-testid='share-dialog']::backdrop {
     padding-inline: 10px;
   }
 }
+
+.checklist-dialog {
+  box-sizing: border-box;
+  width: min(440px, calc(100vw - 32px));
+  max-width: none;
+  padding: 0;
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-card);
+  color: var(--ink);
+  background: var(--panel-bg);
+  box-shadow: var(--shadow-dialog);
+  overflow-wrap: anywhere;
+}
+
+.checklist-dialog::backdrop {
+  background: var(--dialog-backdrop);
+}
+
+.checklist-dialog form,
+.checklist-dialog fieldset,
+.checklist-dialog label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+
+.checklist-dialog form {
+  padding: 22px;
+}
+
+.checklist-dialog fieldset,
+.checklist-dialog h2,
+.checklist-dialog p {
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  border: 0;
+}
+
+.checklist-dialog h2 {
+  font-size: 19px;
+  line-height: 1.25;
+}
+
+.checklist-dialog p {
+  color: var(--ink-soft);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.checklist-dialog label {
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.checklist-parent-mode {
+  display: flex;
+  padding: 3px;
+  gap: 4px;
+  border-radius: 30px;
+  background: var(--ghost-bg);
+}
+
+.checklist-parent-mode button {
+  flex: 1;
+  cursor: pointer;
+  min-height: 38px;
+  border: none;
+  background: transparent;
+  color: var(--ink-soft);
+  border-radius: 30px;
+  font: inherit;
+  font-size: 13px;
+}
+
+.checklist-parent-mode button[aria-pressed='true'] {
+  background: var(--panel-bg);
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.checklist-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.checklist-add {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding-top: 10px;
+  gap: 8px;
+}
+
+:is(.checklist-dialog, .checklist-add, .checklist-actions) .plou-input {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+@media (max-width: 430px) {
+  .checklist-actions .plou-btn,
+  .checklist-add .plou-btn {
+    font-size: 13px;
+    padding-inline: 12px;
+  }
+}
+
+.checklist-parent-link {
+  margin-top: 6px;
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+
+.checklist-parent-link button {
+  padding: 3px 0;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  font: inherit;
+  color: var(--brand-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-align: start;
+}

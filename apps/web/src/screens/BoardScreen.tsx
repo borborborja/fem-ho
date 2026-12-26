@@ -54,6 +54,7 @@ import {
 
 export interface BoardScreenProps {
   reloadKey: number;
+  onListsChanged: () => void;
   activeScopeIds: string[];
   /** Els projectes que es veuen. **Buit vol dir tots** (docs/02 §2). */
   projectIds: string[];
@@ -194,6 +195,7 @@ function MailboxSwitch({
 
 export function BoardScreen({
   reloadKey,
+  onListsChanged,
   activeScopeIds,
   projectIds,
   onOpenTask,
@@ -1004,7 +1006,10 @@ export function BoardScreen({
         collapsed={collapsed}
         onToggleGroup={toggleGroup}
         onOpen={onOpenTask}
-        onChanged={refresh}
+        onChanged={() => {
+          refresh();
+          onListsChanged();
+        }}
         onDrop={(taskId, status, placement) => void move(taskId, status, placement)}
         onMove={(taskId, status) => void move(taskId, status)}
         onToggleDone={(taskId) => {

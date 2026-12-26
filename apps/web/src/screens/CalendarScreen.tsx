@@ -76,6 +76,7 @@ export interface CalendarScreenProps {
   activeScopeIds: string[];
   projectIds: string[];
   reloadKey: number;
+  onListsChanged: () => void;
   onOpenTask: (id: string) => void;
   /**
    * Obrir el modal per crear-ne una de nova, amb el dia si en toca.
@@ -91,6 +92,7 @@ export function CalendarScreen({
   activeScopeIds,
   projectIds,
   reloadKey,
+  onListsChanged,
   onOpenTask,
   onNewTask,
 }: CalendarScreenProps) {
@@ -606,6 +608,7 @@ export function CalendarScreen({
           .catch(reportFailure);
       }}
       onChanged={() => {
+        onListsChanged();
         inbox.reload();
         tasques.reload();
       }}

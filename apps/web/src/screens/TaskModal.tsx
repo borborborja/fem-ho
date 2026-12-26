@@ -26,6 +26,8 @@ import {
 import { v7 as uuidv7 } from 'uuid';
 import { ActivityTimeline, EmptyState } from '@fem-ho/design-system/femho';
 import { api, ApiError, failureText } from '../app/api.js';
+import { NewChecklistDialog } from './NewChecklistDialog.js';
+import { projectNoun, nounKey } from '../app/project-noun.js';
 import { Attachments } from '../app/Attachments.js';
 import { taskAiMethodLabel, taskAiStatusLabel, type TaskAiExecution } from '../app/task-ai.js';
 import { McpSourceBadge } from '../board/McpSourceBadge.js';
@@ -36,7 +38,14 @@ import { useSessionData } from '../app/session.js';
 import { useApi, useMutation } from '../app/useApi.js';
 import { useBoardQuery } from '../sync/board-sync.js';
 import { useSubtaskSync } from '../sync/subtask-sync.js';
-import type { ActivityEntry, Comment, Label, Task, TaskType } from '../app/types.js';
+import type {
+  ActivityEntry,
+  Comment,
+  Label,
+  ScopeSettingsPage,
+  Task,
+  TaskType,
+} from '../app/types.js';
 
 /**
  * Els verbs que l'historial sap traduir.
@@ -111,6 +120,7 @@ function executionActivity(entry: ActivityEntry, owned: TaskAiExecution[]) {
 }
 
 export interface TaskModalProps {
+  scopeSettings: ScopeSettingsPage['data'];
   /** Editar una tasca que ja hi és. Excloent amb `create`. */
   taskId?: string;
   /**
@@ -180,6 +190,7 @@ const RECURRENCES = [
 ] as const;
 
 export function TaskModal({
+  scopeSettings,
   taskId,
   create,
   onClose,
@@ -256,6 +267,7 @@ export function TaskModal({
     onChanged();
     onClose();
   };
+  const [newChecklist, setNewChecklist] = useState(false);
   const [newSubtask, setNewSubtask] = useState('');
   const [newComment, setNewComment] = useState('');
   /** Reclamar-la va en dos temps: el botó, i llavors a quina columna la vols. */
@@ -426,6 +438,7 @@ export function TaskModal({
         if (
           event.defaultPrevented ||
           event.nativeEvent.isComposing ||
+          newChecklist ||
           confirming ||
           deleting ||
           save.busy ||
@@ -605,7 +618,7 @@ export function TaskModal({
                 )}
               </label>
               <label style={{ display: 'grid', gap: 5 }}>
-                {label(t('task.project'))}
+                {label(t(nounKey(projectNoun(scopeSettings, [draft.scope_id]), 'task.project')))}
                 <select
                   className="plou-input"
                   data-testid="task-project"
@@ -1131,6 +1144,7 @@ export function TaskModal({
                           void call(`/api/v1/checklists/${checklist.id}/pin`)
                             .then(() => {
                               checklists.reload();
+                              onChanged();
                             })
                             .catch(reportFailure);
                         }}
@@ -1152,16 +1166,7 @@ export function TaskModal({
                   <button
                     type="button"
                     data-testid="task-new-checklist"
-                    onClick={() => {
-                      void api
-                        .post(`/api/v1/tasks/${taskId}/checklists`, {
-                          id: uuidv7(),
-                          name: t('task.checklists'),
-                        })
-                        .then(() => {
-                          checklists.reload();
-                        });
-                    }}
+                    onClick={() => setNewChecklist(true)}
                     style={{
                       textAlign: 'left',
                       border: 'none',
@@ -1175,6 +1180,18 @@ export function TaskModal({
                   >
                     {t('task.newChecklist')}
                   </button>
+                  {newChecklist && data && (
+                    <NewChecklistDialog
+                      parent={data}
+                      onClose={() => setNewChecklist(false)}
+                      onCreated={() => {
+                        setNewChecklist(false);
+                        checklists.reload();
+                        activity.reload();
+                        onChanged();
+                      }}
+                    />
+                  )}
                 </section>
 
                 <Attachments parent="tasks" parentId={taskId} label={label} />

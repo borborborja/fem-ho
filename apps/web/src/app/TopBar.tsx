@@ -96,6 +96,7 @@ export interface TopBarProps {
   pinned: (Checklist & { task_title?: string })[];
   onNewProject: () => void;
   onNewChecklist: () => void;
+  onOpenPinned: () => void;
   onScopeWarning: (message: string) => void;
   /**
    * El commutador del kanban de la IA.
@@ -131,6 +132,7 @@ export function TopBar({
   pinned,
   onNewProject,
   onNewChecklist,
+  onOpenPinned,
   onScopeWarning,
   aiEnabled = false,
   aiBoardActive = false,
@@ -230,7 +232,10 @@ export function TopBar({
         aria-expanded={menu === key}
         aria-haspopup="menu"
         data-testid={`topbar-${key ?? ''}`}
-        onClick={() => setMenu(menu === key ? null : key)}
+        onClick={() => {
+          if (key === 'pinned' && menu !== key) onOpenPinned();
+          setMenu(menu === key ? null : key);
+        }}
         style={{
           width: 38,
           height: 38,
@@ -355,7 +360,9 @@ export function TopBar({
           són indistingibles — i el menú existeix precisament per saltar a la que toca.
         */}
         <span style={{ fontSize: 12.5, fontWeight: 600 }}>
-          {checklist.task_title === undefined || checklist.task_title === ''
+          {checklist.task_title === undefined ||
+          checklist.task_title === '' ||
+          checklist.task_title === checklist.name
             ? checklist.name
             : `${checklist.task_title} · ${checklist.name}`}
         </span>
@@ -475,7 +482,7 @@ export function TopBar({
                   t(projectNoun === 'client' ? 'nav.newProject.client' : 'nav.newProject'),
                   onNewProject,
                 )}
-                {menuItem(t('nav.newChecklistFull'), onNewChecklist)}
+                {menuItem(t('nav.newChecklist'), onNewChecklist)}
               </>,
             )
           : null}
@@ -494,18 +501,21 @@ export function TopBar({
         {menu === 'pinned'
           ? menuBox(
               pinned.length === 0 ? (
-                <p
-                  data-testid="pinned-empty"
-                  style={{
-                    margin: 0,
-                    padding: '12px 10px',
-                    fontSize: 12.5,
-                    color: 'var(--ink-faint)',
-                    lineHeight: 1.4,
-                  }}
-                >
-                  {t('nav.noPinned')}
-                </p>
+                <>
+                  <p
+                    data-testid="pinned-empty"
+                    style={{
+                      margin: 0,
+                      padding: '12px 10px',
+                      fontSize: 12.5,
+                      color: 'var(--ink-faint)',
+                      lineHeight: 1.4,
+                    }}
+                  >
+                    {t('nav.noPinned')}
+                  </p>
+                  {menuItem(t('nav.newChecklist'), onNewChecklist)}
+                </>
               ) : (
                 <>{pinned.map((checklist) => pinnedItem(checklist))}</>
               ),

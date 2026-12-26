@@ -18,7 +18,7 @@ import { installShortcuts } from './shortcuts.js';
 import { reduceMotion } from './theme.js';
 import { ToastProvider, useToasts } from './toasts.js';
 import { TopBar } from './TopBar.js';
-import type { Agent, Checklist } from './types.js';
+import type { Agent, Checklist, ScopeSettingsPage } from './types.js';
 import { useApi } from './useApi.js';
 import { TaskAiProvider } from './task-ai.js';
 import { BoardScreen } from '../screens/BoardScreen.js';
@@ -50,6 +50,11 @@ const ReportsScreen = lazy(() =>
 const SettingsScreen = lazy(() =>
   import('../screens/SettingsScreen.js').then(({ SettingsScreen }) => ({
     default: SettingsScreen,
+  })),
+);
+const NewChecklistDialog = lazy(() =>
+  import('../screens/NewChecklistDialog.js').then(({ NewChecklistDialog }) => ({
+    default: NewChecklistDialog,
   })),
 );
 const TaskModal = lazy(() =>
@@ -202,6 +207,7 @@ function AppShell() {
   const displayedTask = linkedTask ?? openTask;
   /** Una tasca nova des de l'edició completa: quina columna, i si és per a la IA. */
   const [newTask, setNewTask] = useState<NonNullable<TaskModalProps['create']> | null>(null);
+  const [newChecklist, setNewChecklist] = useState(false);
   const [aiBoard, setAiBoard] = useState(false);
   const [flip, setFlip] = useState<{ transform: string; transition: string } | undefined>(
     undefined,
@@ -211,7 +217,7 @@ function AppShell() {
   const [reloadKey, setReloadKey] = useState(0);
   const boardRef = useRef<HTMLDivElement | null>(null);
 
-  const pinned = useApi<Checklist[]>('/api/v1/pinned-checklists');
+  const pinned = useApi<Checklist[]>('/api/v1/pinned-checklists', [reloadKey]);
   /**
    * Hi ha IA si hi ha algun agent actiu.
    *
@@ -239,10 +245,9 @@ function AppShell() {
    * allà, i sense això el Registre no apareixia ni desapareixia del menú fins a un
    * refresc complert de la pàgina.
    */
-  const timeTracking = useApi<{ data: { scope_id: string; time_tracking: boolean }[] }>(
-    '/api/v1/scopes/settings',
-    [route.path === '/settings'],
-  );
+  const timeTracking = useApi<ScopeSettingsPage>('/api/v1/scopes/settings', [
+    route.path === '/settings',
+  ]);
   const ambRegistre = (timeTracking.data?.data ?? [])
     .filter((row) => row.time_tracking)
     .map((row) => row.scope_id);
@@ -497,7 +502,8 @@ function AppShell() {
         pinned={pinned.data ?? []}
         // Els projectes viuen amb els àmbits: s'hi va directament, no a la porta.
         onNewProject={() => navigate('/settings?tab=scopes')}
-        onNewChecklist={() => navigate('/settings')}
+        onNewChecklist={() => setNewChecklist(true)}
+        onOpenPinned={pinned.reloadInBackground}
         onScopeWarning={(message) => notify(message, { id: 'last-scope' })}
         aiEnabled={aiEnabled}
         aiBoardActive={aiBoard}
@@ -562,6 +568,9 @@ function AppShell() {
         <Suspense fallback={<p role="status">{t('state.loading')}</p>}>
           {list !== null ? (
             <ListScreen
+              key={list.id}
+              reloadKey={reloadKey}
+              onChanged={pinned.reload}
               checklistId={list.id!}
               onOpenTask={setOpenTask}
               onBack={() => navigate(filteredPath('/'))}
@@ -596,6 +605,7 @@ function AppShell() {
             />
           ) : view === 'calendar' ? (
             <CalendarScreen
+              onListsChanged={pinned.reload}
               projectIds={projectIds}
               reloadKey={reloadKey}
               activeScopeIds={activeScopeIds}
@@ -612,6 +622,7 @@ function AppShell() {
             />
           ) : (
             <BoardScreen
+              onListsChanged={pinned.reload}
               reloadKey={reloadKey}
               activeScopeIds={activeScopeIds}
               projectIds={projectIds}
@@ -627,8 +638,22 @@ function AppShell() {
       </main>
 
       <Suspense fallback={null}>
+        {newChecklist && (
+          <NewChecklistDialog
+            activeScopeIds={activeScopeIds}
+            projectIds={projectIds}
+            settings={timeTracking.data?.data ?? []}
+            onClose={() => setNewChecklist(false)}
+            onCreated={(id) => {
+              setNewChecklist(false);
+              setReloadKey((value) => value + 1);
+              navigate(filteredPath(`/lists/${id}`));
+            }}
+          />
+        )}
         {newTask === null ? null : (
           <TaskModal
+            scopeSettings={timeTracking.data?.data ?? []}
             create={newTask}
             onClose={() => setNewTask(null)}
             onChanged={() => setReloadKey((value) => value + 1)}
@@ -642,6 +667,7 @@ function AppShell() {
 
         {displayedTask === null ? null : (
           <TaskModal
+            scopeSettings={timeTracking.data?.data ?? []}
             key={displayedTask}
             taskId={displayedTask}
             onClose={() => {
