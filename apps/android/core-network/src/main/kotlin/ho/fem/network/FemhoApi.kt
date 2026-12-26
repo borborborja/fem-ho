@@ -462,14 +462,8 @@ class FemhoApi(
     suspend fun agents(): List<Agent> =
         runCatching { get<List<Agent>>("/api/v1/ai/agents") }.getOrDefault(emptyList())
 
-    /**
-     * Les llistes que aquest usuari té pinejades.
-     *
-     * **Buit si la crida falla**, com els agents: el menú de la xinxeta és una drecera, i
-     * una capçalera que peta perquè una drecera no ha respost seria pitjor que no tenir-la.
-     */
-    suspend fun pinnedChecklists(): List<Checklist> =
-        runCatching { get<List<Checklist>>("/api/v1/pinned-checklists") }.getOrDefault(emptyList())
+    /** Un error de xarxa no equival a haver despinejat totes les llistes. */
+    suspend fun pinnedChecklists(): List<Checklist> = get("/api/v1/pinned-checklists")
 
     /** Pinejar és **per usuari** (P1): `POST` pineja, `DELETE` despineja. */
     suspend fun setChecklistPin(checklistId: String, pinned: Boolean): String =

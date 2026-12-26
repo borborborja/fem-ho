@@ -496,6 +496,9 @@ class AppViewModel(private val container: Container) : ViewModel() {
     private val _activeProjects = MutableStateFlow<List<String>>(emptyList())
     val activeProjects: StateFlow<List<String>> = _activeProjects.asStateFlow()
 
+    private val pinnedMutex = Mutex()
+    private val _openChecklistId = MutableStateFlow<String?>(null)
+    val openChecklistId = _openChecklistId.asStateFlow()
     private val _pinned = MutableStateFlow<List<Checklist>>(emptyList())
     val pinned: StateFlow<List<Checklist>> = _pinned.asStateFlow()
 
@@ -593,6 +596,7 @@ class AppViewModel(private val container: Container) : ViewModel() {
         _adminUsers.value = emptyList()
         _adminInviteUrl.value = null
         _adminError.value = null
+        _openChecklistId.value = null
         _openTaskLists.value = TaskLists()
         _activeProjects.value = emptyList()
         _pinned.value = emptyList()
@@ -1006,7 +1010,12 @@ class AppViewModel(private val container: Container) : ViewModel() {
             runCatching { container.repository(sessionAccount).refresh(emptyList(), null) }
             runCatching { ActivityNotifications.sync(container, sessionAccount) }
         }
-        sessionScope.launch { runCatching { container.api(sessionAccount).pinnedChecklists() }.onSuccess { _pinned.value = it } }
+        sessionScope.launch {
+            pinnedMutex.withLock {
+                val lists = runCatching { container.api(sessionAccount).pinnedChecklists() }.getOrNull()
+                if (lists != null && activeAccount == sessionAccount) _pinned.value = lists
+            }
+        }
     }
 
     suspend fun refreshForegroundTaskBoard() {
@@ -1145,7 +1154,10 @@ class AppViewModel(private val container: Container) : ViewModel() {
             }
             launch {
                 repository.taskLists(task.id).collect { lists ->
-                    if (isOpen(sessionAccount, task.id)) _openTaskLists.value = lists
+                    if (isOpen(sessionAccount, task.id)) {
+                        _openTaskLists.value = lists
+                        updatePinnedProgress(task.id, lists)
+                    }
                 }
             }
             launch {
@@ -1153,8 +1165,11 @@ class AppViewModel(private val container: Container) : ViewModel() {
                     if (isOpen(sessionAccount, task.id)) _openComments.value = comments
                 }
             }
-            launch { runCatching { repository.refreshTask(task.id) } }
-            launch { runCatching { repository.refreshTaskLists(task.id) } }
+            launch {
+                // Si la tasca no era al tauler, ha d'existir a Room abans de desar-hi les llistes.
+                runCatching { repository.refreshTask(task.id) }
+                runCatching { repository.refreshTaskLists(task.id) }
+            }
             launch { runCatching { repository.refreshComments(task.id) } }
             launch { reloadActivity(sessionAccount, task.id) }
             launch { reloadAttachments(sessionAccount, task.id) }
@@ -1177,6 +1192,7 @@ class AppViewModel(private val container: Container) : ViewModel() {
     private fun clearTaskDetail() {
         _taskSaveError.value = false
         _taskSaving.value = false
+        _openChecklistId.value = null
         _openTaskLists.value = TaskLists()
         _openComments.value = emptyList()
         _openActivity.value = emptyList()
@@ -1302,6 +1318,21 @@ class AppViewModel(private val container: Container) : ViewModel() {
     /** Una notificació pot obrir una tasca fora del filtre actiu i ha de revalidar-ne l'accés. */
     fun openNotificationTask(id: String, accountKey: String) {
         val account = activeAccount?.takeIf { it.identity.key == accountKey } ?: return
+        openRemoteTask(account, id)
+    }
+
+    fun openPinned(checklist: Checklist) {
+        val account = activeAccount ?: return
+        val local = _tasks.value.firstOrNull { it.id == checklist.taskId }
+        if (local == null) {
+            openRemoteTask(account, checklist.taskId, checklist.id)
+        } else {
+            open(local)
+            _openChecklistId.value = checklist.id
+        }
+    }
+
+    private fun openRemoteTask(account: ActiveAccount, id: String, checklistId: String? = null) {
         openNotificationJob?.cancel()
         openNotificationJob = sessionScope.launch {
             try {
@@ -1309,6 +1340,7 @@ class AppViewModel(private val container: Container) : ViewModel() {
                 ensureActive()
                 openNotificationJob = null
                 open(task)
+                _openChecklistId.value = checklistId
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
@@ -2579,15 +2611,28 @@ class AppViewModel(private val container: Container) : ViewModel() {
         }
     }
 
-    /** Pineja o despineja una llista des de la targeta (P1: el pinejat és per usuari). */
+    /** El progrés del menú també reflecteix les marques que esperen connexió. */
+    private fun updatePinnedProgress(taskId: String, lists: TaskLists) {
+        if (_pinned.value.none { it.taskId == taskId }) return
+        val byId = lists.checklists.associateBy { it.id }
+        _pinned.value = _pinned.value.map { pin ->
+            val latest = byId[pin.id]
+            if (latest == null) pin else pin.copy(name = latest.name, items = latest.items)
+        }
+    }
+
     fun togglePinList(taskId: String, checklist: Checklist) {
-        val sessionAccount = activeAccount ?: return
+        val account = activeAccount ?: return
+        val pin = !checklist.pinned
         sessionScope.launch {
             runCatching {
-                val api = container.api(sessionAccount)
-                api.setChecklistPin(checklist.id, !checklist.pinned)
-                _pinned.value = api.pinnedChecklists()
-                container.repository(sessionAccount).refreshTaskLists(taskId)
+                pinnedMutex.withLock {
+                    container.repository(account).setChecklistPin(taskId, checklist.id, pin)
+                    ensureActive()
+                    val others = _pinned.value.filterNot { it.id == checklist.id }
+                    val task = _openTask.value?.takeIf { it.id == taskId } ?: _tasks.value.find { it.id == taskId }
+                    _pinned.value = if (pin) others + checklist.copy(pinned = true, taskTitle = task?.title) else others
+                }
             }.onFailure(::actionFailed)
         }
     }
@@ -2643,6 +2688,7 @@ class AppViewModel(private val container: Container) : ViewModel() {
             repository.taskLists(taskId).collect { lists ->
                 if (activeAccount == sessionAccount) {
                     _cardLists.value = _cardLists.value + (taskId to lists)
+                    updatePinnedProgress(taskId, lists)
                 }
             }
         }

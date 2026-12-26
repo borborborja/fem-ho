@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -24,6 +26,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -111,7 +115,6 @@ data class TaskDetailLabels(
     val subtasks: String,
     val subtaskToggle: String,
     val checklists: String,
-    val toggle: String,
     val save: String,
     val close: String,
     val emptyChecklists: String,
@@ -160,6 +163,8 @@ fun TaskDetail(
     onTakeOver: (String) -> Unit,
     onClose: () -> Unit,
     shareContent: @Composable () -> Unit = {},
+    focusChecklistId: String? = null,
+    checklistAction: @Composable (Checklist) -> Unit = {},
     // Adjunts de la tasca
     attachments: List<ho.fem.model.Attachment> = emptyList(),
     attachmentError: String? = null,
@@ -617,17 +622,37 @@ fun TaskDetail(
             EmptyState(labels.emptyChecklists)
         } else {
             checklists.forEach { checklist ->
-                Text(
-                    text = checklist.name,
-                    color = Femho.colors.inkSoft,
-                    fontSize = FemhoText.body,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                checklist.items.forEach { item ->
+                val target = remember(checklist.id) { BringIntoViewRequester() }
+                LaunchedEffect(checklist.id, focusChecklistId) {
+                    if (focusChecklistId == checklist.id) {
+                        withFrameNanos { }
+                        target.bringIntoView()
+                    }
+                }
+                // Portem a la vista també el primer element, perquè el títol no quedi arran del peu.
+                val anchor = Modifier.bringIntoViewRequester(target)
+                Row(
+                    modifier = Modifier.fillMaxWidth()
+                        .then(if (checklist.items.isEmpty()) anchor else Modifier)
+                        .testTag("task-list-${checklist.id}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = checklist.name,
+                        color = Femho.colors.inkSoft,
+                        fontSize = FemhoText.body,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    checklistAction(checklist)
+                }
+                checklist.items.forEachIndexed { index, item ->
                     ChecklistRow(
                         text = item.text,
                         done = item.done,
-                        toggleLabel = labels.toggle,
+                        modifier = if (index == 0) anchor else Modifier,
+                        toggleLabel = labels.subtaskToggle.replace("{text}", item.text),
                         onToggle = { onToggleItem(item.id, !item.done) },
                     )
                 }

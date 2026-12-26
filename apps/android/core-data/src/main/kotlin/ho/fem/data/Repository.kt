@@ -843,6 +843,18 @@ class Repository(
         }
     }
 
+    // Actualitzem només la marca confirmada. Substituir la llista pels ítems de la UI
+    // consolidaria a Room els canvis pendents que encara ha de projectar la cua.
+    suspend fun setChecklistPin(taskId: String, checklistId: String, pinned: Boolean) = flushLock.withLock {
+        api.setChecklistPin(checklistId, pinned)
+        moveLock.withLock cache@{
+            val cached = dao.taskListsOnce(taskId) ?: return@cache
+            val lists = cached.toTaskLists()
+            val updated = lists.checklists.map { if (it.id == checklistId) it.copy(pinned = pinned) else it }
+            dao.putTaskLists(lists.copy(checklists = updated).toEntity(taskId))
+        }
+    }
+
     suspend fun addSubtask(taskId: String, title: String) = moveLock.withLock {
         require(title.isNotBlank())
         checkNotNull(dao.task(taskId).first())

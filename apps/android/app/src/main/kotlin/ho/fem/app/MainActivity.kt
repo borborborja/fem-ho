@@ -29,6 +29,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
@@ -1244,14 +1245,7 @@ private fun BoardHost(
     Column(Modifier.fillMaxSize()) {
         TopBar(
             pinned = pinned,
-            /**
-             * **S'obre la tasca que la conté**, no una pantalla de llista.
-             *
-             * A Android les llistes viuen dins de la tasca —no hi ha `Screen.LIST`, i
-             * `docs/03` no en descriu cap—, o sigui que la drecera porta on la llista es
-             * pot llegir i marcar. A la web sí que hi ha pantalla pròpia i el menú hi va.
-             */
-            onOpenList = { id -> pinned.find { it.id == id }?.let { model.openById(it.taskId) } },
+            onOpenList = model::openPinned,
             projects = projects,
             activeProjects = activeProjects,
             clientScopes = scopeSettings.filterValues { it.projectNoun == "client" }.keys,
@@ -1608,6 +1602,7 @@ private fun SubtaskRowLabels.actions(model: AppViewModel, taskId: String, subtas
 private fun TaskDetailSheet(model: AppViewModel) {
     val openTask by model.openTask.collectAsStateWithLifecycle()
     val taskLists by model.openTaskLists.collectAsStateWithLifecycle()
+    val focusChecklistId by model.openChecklistId.collectAsStateWithLifecycle()
     val scopeSettings by model.scopeSettings.collectAsStateWithLifecycle()
     val openComments by model.openComments.collectAsStateWithLifecycle()
     val openActivity by model.openActivity.collectAsStateWithLifecycle()
@@ -1775,7 +1770,6 @@ private fun TaskDetailSheet(model: AppViewModel) {
                 subtasks = stringResource(R.string.task_subtasks),
                 subtaskToggle = stringResource(R.string.checklist_toggleitem),
                 checklists = stringResource(R.string.task_checklists),
-                toggle = stringResource(R.string.sync_complete),
                 save = stringResource(R.string.nav_save),
                 close = stringResource(R.string.nav_close),
                 emptyChecklists = stringResource(R.string.checklist_empty),
@@ -1809,6 +1803,15 @@ private fun TaskDetailSheet(model: AppViewModel) {
             onDelete = { model.deleteTask(task) },
             onTakeOver = { model.takeOver(task, it) },
             onClose = model::closeTask,
+            focusChecklistId = focusChecklistId,
+            checklistAction = { checklist ->
+                TextButton(
+                    onClick = { model.togglePinList(task.id, checklist) },
+                    modifier = Modifier.testTag("task-pin-${checklist.id}"),
+                ) {
+                    Text(stringResource(if (checklist.pinned) R.string.checklist_unpinaction else R.string.checklist_pin))
+                }
+            },
             shareContent = { SharePanel(model, task, taskLists.checklists) },
             attachments = openAttachments,
             attachmentError = attachmentError,
@@ -1844,6 +1847,7 @@ private fun CalendarHost(
     val calendar by model.calendar.collectAsStateWithLifecycle()
     val calendars by model.calendars.collectAsStateWithLifecycle()
     val taskTypes by model.taskTypes.collectAsStateWithLifecycle()
+    val pinned by model.pinned.collectAsStateWithLifecycle()
     val scopeSettings by model.scopeSettings.collectAsStateWithLifecycle()
     var converting by remember { mutableStateOf<ho.fem.model.InboxEvent?>(null) }
     val profile by model.profile.collectAsStateWithLifecycle()
@@ -1949,6 +1953,8 @@ private fun CalendarHost(
 
     Column(Modifier.fillMaxSize()) {
         TopBar(
+            pinned = pinned,
+            onOpenList = model::openPinned,
             scopes = scopes,
             projects = projects,
             activeProjects = activeProjects,
@@ -2233,7 +2239,7 @@ private fun TopBar(
      * cosa. Si la llista és buida, el botó no surt (`docs/02` §3).
      */
     pinned: List<Checklist> = emptyList(),
-    onOpenList: (String) -> Unit = {},
+    onOpenList: (Checklist) -> Unit = {},
     projects: List<Project> = emptyList(),
     activeProjects: List<String> = emptyList(),
     clientScopes: Set<String> = emptySet(),
@@ -2404,103 +2410,8 @@ private fun TopBar(
             }
         }
 
-        if (pinned.isNotEmpty()) PinnedRow(pinned = pinned, onOpenList = onOpenList)
+        if (pinned.isNotEmpty()) PinnedMenu(pinned, onOpenList)
     }
-}
-
-/**
- * El contingut d'un desplegable és text que ha de ser llegible com a panell;
- * sobre el fons de la pàgina (transparent) el text competeix amb el que hi ha al darrere —
- * i lletres sobre fons 100% transparent no es llegeixen.
- */
-@Composable
-private fun MenuPanel(content: @Composable () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(FemhoShape.card))
-            .background(Femho.colors.cardBg)
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        content()
-    }
-}
-
-/**
- * Les llistes pinejades, desplegables des de la capçalera.
- *
- * **Cada llista diu com va**, no només com es diu: amb quatre pinejades, els noms sols
- * obliguen a entrar a cadascuna per saber quina té feina pendent. És el mateix que fa la
- * web i el que ensenya el prototip.
- */
-@Composable
-private fun PinnedRow(pinned: List<Checklist>, onOpenList: (String) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-
-    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-        Text(
-            text = stringResource(R.string.nav_pinned) + "  (${pinned.size})",
-            color = Femho.colors.inkSoft,
-            fontSize = FemhoText.meta,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier
-                .testTag("pinned-toggle")
-                .then(Modifier.androidClickable { open = !open })
-                .padding(vertical = 6.dp),
-        )
-
-        if (open) {
-            MenuPanel {
-                if (pinned.isEmpty()) {
-                    /**
-                     * **El buit diu on es pinegen** (`docs/14` P8).
-                     *
-                     * Sense això, pinejar una llista no es descobreix enlloc: el control que ho
-                     * ensenyaria només apareixia quan ja sabies que existia.
-                     */
-                    Text(
-                        text = stringResource(R.string.nav_nopinned),
-                        color = Femho.colors.inkFaint,
-                        fontSize = FemhoText.meta,
-                        modifier = Modifier.testTag("pinned-empty").padding(vertical = 6.dp),
-                    )
-                } else {
-                    pinned.forEach { checklist ->
-                        val done = checklist.items.count { it.done }
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .testTag("pinned-${checklist.id}")
-                                .then(Modifier.androidClickable { onOpenList(checklist.id) })
-                                .padding(vertical = 6.dp),
-                        ) {
-                            Text(
-                                // "Tasca · Llista", com als prototips: el nom sol no distingeix
-                                // dues llistes que es diguin igual en tasques diferents.
-                                text = checklist.taskTitle
-                                    ?.takeIf { it.isNotEmpty() }
-                                    ?.let { "${'$'}it · ${'$'}{checklist.name}" }
-                                    ?: checklist.name,
-                                color = Femho.colors.ink,
-                                fontSize = FemhoText.body,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                // Els marcadors del catàleg són `{done}` i `{total}`: es
-                                // substitueixen a mà, com la resta de plantilles d'aquesta app.
-                                text = stringResource(R.string.nav_pinnedprogress)
-                                    .replace("{done}", done.toString())
-                                    .replace("{total}", checklist.items.size.toString()),
-                                color = Femho.colors.inkFaint,
-                                fontSize = FemhoText.meta,
-                            )
-                    }
-                }
-            }
-        }
-    }
-}
 }
 
 // `scopeColor` viu ara a `:core-designsystem` (`Palette.kt`), com a funció pura: els

@@ -14,6 +14,8 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
@@ -105,11 +107,15 @@ class AndroidDailyFlowTest {
         compose.onNodeWithTag("task-deadline").assertTextContains(dayLabel, substring = true)
         val revokedLink = verifyTaskSharing(control, token, task)
         verifyChecklistSharing(control, token)
+        val checklistId = argument("checklistId")
+        tag("task-pin-$checklistId").performScrollTo().performClick()
+        waitForText("Unpin")
         tag("task-close").performClick()
         tag("search-clear").performClick()
         tag("search-input").assertTextContains("")
         compose.onAllNodes(hasTestTag("search-result-$task"), useUnmergedTree = true).assertCountEquals(0)
         tag("search-back").performClick()
+        verifyPinnedChecklist(checklistId)
         verifyProjectFilter(task, scope, control, token)
         verifyOfflineSessionRestore(base, task)
 
@@ -555,6 +561,31 @@ class AndroidDailyFlowTest {
         tag("share-revoke-confirm").performClick()
         compose.waitUntil(15_000) {
             compose.onAllNodes(hasTestTag("task-share-revoke-$id"), useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
+        }
+    }
+
+    private fun verifyPinnedChecklist(id: String) {
+        tag("pinned-toggle").performClick()
+        waitForText("Android fixture task · Release")
+        waitForText("0 of 2 done")
+        tag("pinned-$id").performClick()
+        val list = tag("task-list-$id")
+        val item = hasContentDescription("Check or uncheck “Check the workspace”")
+        val toggle = compose.onNode(item, useUnmergedTree = true)
+        compose.waitUntil(15_000) { list.isDisplayed() && toggle.isDisplayed() }
+        toggle.assertIsOff().performClick()
+        compose.waitUntil(15_000) {
+            compose.onAllNodes(item and isOn(), useUnmergedTree = true).fetchSemanticsNodes().size == 1
+        }
+        tag("task-close").performClick()
+        tag("pinned-toggle").performClick()
+        waitForText("1 of 2 done")
+        tag("pinned-$id").performClick()
+        tag("task-pin-$id").performScrollTo().performClick()
+        waitForText("Pin")
+        tag("task-close").performClick()
+        compose.waitUntil(15_000) {
+            compose.onAllNodes(hasTestTag("pinned-toggle"), useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
         }
     }
 

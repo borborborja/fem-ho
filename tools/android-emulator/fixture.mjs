@@ -72,7 +72,12 @@ const task = await api('/api/v1/tasks', {
     due_time: '09:30',
     deadline: `${today}T17:00:00+01:00`,
     rrule: 'FREQ=WEEKLY',
-    checklists: [{ name: 'Release', items: [{ text: 'Check the workspace' }] }],
+    checklists: [
+      {
+        name: 'Release',
+        items: [{ text: 'Check the workspace' }, { text: 'Publish the changelog' }],
+      },
+    ],
   },
 });
 const [checklist] = await api(`/api/v1/tasks/${task.id}/checklists`, { token: first.token });
