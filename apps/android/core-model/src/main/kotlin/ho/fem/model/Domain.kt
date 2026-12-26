@@ -699,7 +699,9 @@ data class ShareSummary(
     @SerialName("has_password") val hasPassword: Boolean = false,
     @SerialName("expires_at") val expiresAt: String? = null,
     @SerialName("max_views") val maxViews: Int? = null,
-    val views: Int = 0,
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.json.JsonNames("views")
+    @SerialName("view_count") val views: Int = 0,
     @SerialName("revoked_at") val revokedAt: String? = null,
 )
 
@@ -715,12 +717,13 @@ data class ShareAccess(
  * La resposta de crear un enllaç compartit.
  *
  * L'URL sencer va aquí i enlloc més: del `token_hmac` no se'n pot treure (docs/10 §6).
- * Els camps extra (el `share` complet) s'ignoren gràcies a `ignoreUnknownKeys`.
+ * L'identificador permet amagar l'URL en revocar aquest mateix enllaç.
  */
 @Serializable
 data class ShareCreated(
     val url: String,
     val token: String = "",
+    val share: ShareSummary? = null,
 )
 
 /** El preview d'un convit d'àmbit, per mirar-lo abans d'acceptar (docs/10). */

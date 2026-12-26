@@ -699,7 +699,7 @@ class FemhoApi(
 
     // ------------------------------------------------------------------ Compartits
 
-    suspend fun shares(): List<ShareSummary> = get("/api/v1/shares")
+    suspend fun shares(): List<ShareSummary> = get<DataPage<ShareSummary>>("/api/v1/shares").data
 
     suspend fun createShare(
         taskId: String? = null,
@@ -709,7 +709,7 @@ class FemhoApi(
         password: String? = null,
         expiresAt: String? = null,
         maxViews: Int? = null,
-    ): ShareCreated = post("/api/v1/shares", buildMap {
+    ): ShareCreated = post<ShareCreated>("/api/v1/shares", buildMap {
         if (taskId != null) put("task_id", taskId)
         if (checklistId != null) put("checklist_id", checklistId)
         put("permission", permission)
@@ -717,9 +717,13 @@ class FemhoApi(
         if (password != null) put("password", password)
         if (expiresAt != null) put("expires_at", expiresAt)
         if (maxViews != null) put("max_views", maxViews)
-    })
+    }).let { result ->
+        // Sense una URL pública configurada, el servidor torna només /s/…
+        if (result.url.startsWith("/s/")) result.copy(url = url(result.url)) else result
+    }
 
-    suspend fun shareAccesses(id: String): List<ShareAccess> = get("/api/v1/shares/$id/accesses")
+    suspend fun shareAccesses(id: String): List<ShareAccess> =
+        get<DataPage<ShareAccess>>("/api/v1/shares/$id/accesses").data
 
     suspend fun updateShare(id: String, permission: String? = null, requireName: Boolean? = null, password: String? = null, expiresAt: String? = null, maxViews: Int? = null): ShareSummary =
         patch("/api/v1/shares/$id", buildMap {
