@@ -431,6 +431,7 @@ class AndroidDailyFlowTest {
         val item = runBlocking { api.pendingActivityNotifications(deviceId).single() }
         assertEquals(expected, item.taskId)
         runBlocking { ActivityNotifications.sync(container, account) }
+        compose.waitUntil(5_000) { manager.activeNotifications.any { it.tag == item.id } }
         val notification = manager.activeNotifications.single { it.tag == item.id }
         assertEquals(ActivityNotifications.channel(ActivityNotificationKind.TASK_CREATED), notification.notification.channelId)
         assertEquals(0, notification.notification.actions?.size ?: 0)
@@ -446,6 +447,9 @@ class AndroidDailyFlowTest {
             compose.activityRule.scenario.onActivity { it.intent = launchIntent }
         }
         manager.cancel(notification.tag, notification.id)
+        // Android pot retornar de cancel() abans que la notificació desaparegui.
+        // Primer comprovem la retirada i després que repetir l'avís no el torni a publicar.
+        compose.waitUntil(5_000) { manager.activeNotifications.none { it.tag == item.id } }
         check(ActivityNotifications.display(container, account, item))
         assertEquals(0, manager.activeNotifications.count { it.tag == item.id })
         tag("task-close").performClick()
