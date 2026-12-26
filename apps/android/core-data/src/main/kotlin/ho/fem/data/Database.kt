@@ -227,6 +227,7 @@ data class ScopeSettingsEntity(
     @ColumnInfo(name = "long_session_hours") val longSessionHours: Int = 8,
     @ColumnInfo(name = "project_noun") val projectNoun: String = "projecte",
     @ColumnInfo(name = "task_types_enabled") val taskTypesEnabled: Boolean = false,
+    @ColumnInfo(name = "task_type_required", defaultValue = "0") val taskTypeRequired: Boolean = false,
 )
 
 /**
@@ -817,6 +818,18 @@ interface FemhoDao {
 
     // ---------------------------------------------------- configuració àmbit
 
+    @Query("SELECT * FROM scope_settings")
+    fun allScopeSettings(): Flow<List<ScopeSettingsEntity>>
+
+    @Query("DELETE FROM scope_settings")
+    suspend fun clearAllScopeSettings()
+
+    @Transaction
+    suspend fun replaceScopeSettings(rows: List<ScopeSettingsEntity>) {
+        clearAllScopeSettings()
+        rows.forEach { putScopeSettings(it) }
+    }
+
     @Query("SELECT * FROM scope_settings WHERE scope_id = :scopeId")
     fun scopeSettings(scopeId: String): Flow<ScopeSettingsEntity?>
 
@@ -873,7 +886,7 @@ interface FemhoDao {
         CalendarSuggestionsCacheEntity::class,
         DoingAutoStopCacheEntity::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = false,
 )
 abstract class FemhoDatabase : RoomDatabase() {
@@ -890,6 +903,14 @@ abstract class FemhoDatabase : RoomDatabase() {
      * directament a v2 sense passar per la migració.
      */
     companion object {
+        val MIGRATION_8_9 = object : androidx.room.migration.Migration(8, 9) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                // Sense connexió, els àmbits antics conserven el comportament anterior
+                // fins que el servidor indiqui si és obligatori triar una tipologia.
+                db.execSQL("ALTER TABLE scope_settings ADD COLUMN task_type_required INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         val MIGRATION_7_8 = object : androidx.room.migration.Migration(7, 8) {
             override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                 // Un àmbit antic no porta el propietari. Fins al refresc, no hi oferim una vinculació personal.

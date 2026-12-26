@@ -743,6 +743,9 @@ data class ScopeSettings(
     @SerialName("long_session_hours") val longSessionHours: Int = 8,
     @SerialName("project_noun") val projectNoun: String = "project",
     @SerialName("task_types_enabled") val taskTypesEnabled: Boolean = false,
+    @SerialName("task_type_required") val taskTypeRequired: Boolean = false,
+    // Només la resposta conjunta inclou la clau de l'àmbit.
+    @SerialName("scope_id") val scopeId: String? = null,
 )
 
 @Serializable

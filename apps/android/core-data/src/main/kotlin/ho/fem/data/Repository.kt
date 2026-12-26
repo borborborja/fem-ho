@@ -1143,6 +1143,16 @@ class Repository(
 
     // -------------------------------------------------- configuració àmbit
 
+    val allScopeSettings: Flow<Map<String, ScopeSettings>> = dao.allScopeSettings().map { rows ->
+        rows.associate { it.scopeId to it.toDomain() }
+    }
+
+    suspend fun refreshAllScopeSettings() {
+        // Si arriba una resposta incompleta no es toca la còpia per treballar fora de línia.
+        val rows = api.allScopeSettings().map { it.toEntity(requireNotNull(it.scopeId)) }
+        dao.replaceScopeSettings(rows)
+    }
+
     fun scopeSettings(scopeId: String): Flow<ScopeSettings> =
         dao.scopeSettings(scopeId).map { row -> row?.toDomain() ?: ScopeSettings() }
 
@@ -1785,6 +1795,8 @@ internal fun ScopeSettingsEntity.toDomain(): ScopeSettings =
         longSessionHours = longSessionHours,
         projectNoun = projectNoun,
         taskTypesEnabled = taskTypesEnabled,
+        taskTypeRequired = taskTypeRequired,
+        scopeId = scopeId,
     )
 
 internal fun ScopeSettings.toEntity(scopeId: String): ScopeSettingsEntity =
@@ -1798,6 +1810,7 @@ internal fun ScopeSettings.toEntity(scopeId: String): ScopeSettingsEntity =
         longSessionHours = longSessionHours,
         projectNoun = projectNoun,
         taskTypesEnabled = taskTypesEnabled,
+        taskTypeRequired = taskTypeRequired,
     )
 
 internal fun AgentEntity.toDomain(): Agent =

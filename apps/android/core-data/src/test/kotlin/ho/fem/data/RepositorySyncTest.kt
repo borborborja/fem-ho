@@ -89,6 +89,7 @@ class RepositorySyncTest {
         lists: MutableMap<String, TaskListsEntity> = mutableMapOf(),
         calendarCache: MutableList<CalendarSuggestionsCacheEntity>? = null,
         cachedScopeSettings: MutableMap<String, ScopeSettingsEntity> = mutableMapOf(),
+        cachedTypes: MutableList<TaskTypeEntity> = mutableListOf(),
         doingAutoStopCache: MutableList<DoingAutoStopCacheEntity>? = null,
     ): Repository {
         val dao = Proxy.newProxyInstance(
@@ -159,6 +160,18 @@ class RepositorySyncTest {
                     if (method.name == "resolveDoingAutoStop") queue.removeAll { it.opId == args[1] }
                     Unit
                 }
+                "allScopeSettings" -> flowOf(cachedScopeSettings.values.toList())
+                "taskTypes" -> flowOf(cachedTypes.toList())
+                "replaceScopeSettings" -> {
+                    cachedScopeSettings.clear()
+                    (args!![0] as List<*>).filterIsInstance<ScopeSettingsEntity>().associateByTo(cachedScopeSettings) { it.scopeId }
+                    Unit
+                }
+                "replaceTaskTypes" -> {
+                    cachedTypes.clear()
+                    cachedTypes.addAll((args!![0] as List<*>).filterIsInstance<TaskTypeEntity>())
+                    Unit
+                }
                 "scopeSettings" -> flowOf(cachedScopeSettings[args!![0]])
                 "putScopeSettings" -> {
                     val row = args!![0] as ScopeSettingsEntity
@@ -177,7 +190,7 @@ class RepositorySyncTest {
                     Unit
                 }
                 "tasks" -> flowOf(tasks.values.toList())
-                "scopes", "projects", "people", "labels", "taskTypes", "sessions", "calendars", "mailAccounts", "mailRules", "agents" -> flowOf(emptyList<Any>())
+                "scopes", "projects", "people", "labels", "sessions", "calendars", "mailAccounts", "mailRules", "agents" -> flowOf(emptyList<Any>())
                 else -> error("Crida inesperada: ${method.name}")
             }
         } as FemhoDao
@@ -190,6 +203,29 @@ class RepositorySyncTest {
         }.build()
         return Repository(dao, FemhoApi("http://localhost", InMemoryTokenStore(), client),
             ownerId = if (calendarCache == null && doingAutoStopCache == null) null else "account")
+    }
+
+    @Test
+    fun `les tipologies i els àmbits obligatoris es recuperen en reobrir sense xarxa`() = runBlocking {
+        val requests = mutableListOf<String>()
+        val settings = mutableMapOf<String, ScopeSettingsEntity>()
+        val types = mutableListOf<TaskTypeEntity>()
+        fun open() = repository(mutableListOf(), { index ->
+            when (index) {
+                0 -> """{"data":[{"id":"type","scope_id":"work","name":"Calls"}]}"""
+                1 -> """{"data":[{"scope_id":"work","task_types_enabled":true,"task_type_required":true},{"scope_id":"home"}]}"""
+                else -> error("No hi ha connexió")
+            }
+        }, requests, cachedScopeSettings = settings, cachedTypes = types)
+
+        open().refreshTaskTypes()
+        open().refreshAllScopeSettings()
+        val offline = open()
+        val required = offline.allScopeSettings.first()
+        assertTrue(required.getValue("work").taskTypeRequired)
+        assertEquals(false, required.getValue("home").taskTypeRequired)
+        assertEquals("Calls", offline.taskTypes.first().single().name)
+        assertEquals(listOf("/api/v1/task-types", "/api/v1/scopes/settings"), requests)
     }
 
     @Test

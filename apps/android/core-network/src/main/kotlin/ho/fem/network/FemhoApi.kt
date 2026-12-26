@@ -53,6 +53,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -73,6 +74,9 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+
+@Serializable
+private data class DataPage<T>(val data: List<T>)
 
 /**
  * El client de l'API. docs/05.
@@ -969,7 +973,7 @@ class FemhoApi(
 
     suspend fun taskTypes(scopeId: String? = null): List<TaskType> {
         val query = if (scopeId != null) "?scope_id=$scopeId" else ""
-        return get("/api/v1/task-types$query")
+        return get<DataPage<TaskType>>("/api/v1/task-types$query").data
     }
 
     suspend fun createTaskType(scopeId: String, name: String, color: String? = null, required: Boolean = false): TaskType =
@@ -1021,6 +1025,9 @@ class FemhoApi(
     suspend fun deleteScope(id: String) {
         raw("DELETE", "/api/v1/scopes/$id", null, authenticated = true)
     }
+
+    suspend fun allScopeSettings(): List<ScopeSettings> =
+        get<DataPage<ScopeSettings>>("/api/v1/scopes/settings").data
 
     suspend fun scopeSettings(scopeId: String): ScopeSettings = get("/api/v1/scopes/$scopeId/settings")
 

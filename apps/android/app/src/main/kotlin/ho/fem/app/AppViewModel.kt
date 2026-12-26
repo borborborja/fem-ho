@@ -1027,6 +1027,7 @@ class AppViewModel(private val container: Container) : ViewModel() {
 
     fun refresh() {
         val sessionAccount = activeAccount ?: return
+        loadTaskContext()
         loadAgents()
         loadProfile()
         sessionScope.launch {
@@ -2158,27 +2159,21 @@ class AppViewModel(private val container: Container) : ViewModel() {
         }
     }
 
-    /**
-     * Carrega etiquetes, tipologies i configuracions d'àmbit per a Ajustos ▸ Àmbits.
-     *
-     * GET /api/v1/labels, /api/v1/task-types i /api/v1/scopes/{id}/settings per àmbit.
-     * Es crida en obrir la pestanya Àmbits.
-     */
+    // La captura ràpida també ha de funcionar abans d'obrir els ajustos.
+    // Una sola consulta d'àmbits evita un viatge de xarxa per cada xip.
+    private fun loadTaskContext() {
+        val account = activeAccount ?: return
+        val repository = container.repository(account)
+        sessionScope.launch { runCatching { repository.refreshTaskTypes() } }
+        sessionScope.launch { runCatching { repository.refreshAllScopeSettings() } }
+    }
+
     fun loadEntityData() {
         val sessionAccount = activeAccount ?: return
+        loadTaskContext()
         sessionScope.launch {
-            val repository = container.repository(sessionAccount)
             runCatching { container.api(sessionAccount).labels() }
                 .onSuccess { _labels.value = it }
-            runCatching { repository.refreshTaskTypes() }
-            val available = runCatching { container.api(sessionAccount).scopes() }.getOrDefault(scopes.value)
-            _scopeSettings.value = _scopeSettings.value.filterKeys { id -> available.any { it.id == id } }
-            available.forEach { scope ->
-                runCatching { repository.refreshScopeSettings(scope.id) }
-                    .onSuccess { settings ->
-                        _scopeSettings.value = _scopeSettings.value + (scope.id to settings)
-                    }
-            }
         }
     }
 
@@ -2357,7 +2352,7 @@ class AppViewModel(private val container: Container) : ViewModel() {
         val sessionAccount = activeAccount ?: return
         sessionScope.launch {
             runCatching {
-                container.api(sessionAccount).updateScopeSettings(
+                container.repository(sessionAccount).updateScopeSettings(
                     scopeId,
                     timeTracking = timeTracking,
                     workStart = workStart,
@@ -2367,9 +2362,7 @@ class AppViewModel(private val container: Container) : ViewModel() {
                     projectNoun = projectNoun,
                     taskTypesEnabled = taskTypesEnabled,
                 )
-            }.onSuccess { settings ->
-                _scopeSettings.value = _scopeSettings.value + (scopeId to settings)
-            }
+            }.onFailure { if (activeAccount == sessionAccount) actionFailed(it) }
         }
     }
 
@@ -2827,6 +2820,7 @@ class AppViewModel(private val container: Container) : ViewModel() {
         }
         sessionScope.launch { repository.projects.collect { _projects.value = it } }
         sessionScope.launch { repository.people.collect { _people.value = it } }
+        sessionScope.launch { repository.allScopeSettings.collect { _scopeSettings.value = it } }
         sessionScope.launch { repository.taskTypes.collect { _taskTypes.value = it } }
         sessionScope.launch { repository.pending.collect { _pending.value = it } }
         sessionScope.launch { repository.deviceGoogleCalendarChanges.collect { _deviceGoogleCalendarChanges.value = it } }
