@@ -436,6 +436,7 @@
   "error.window-required": "Cal un període: sense ell no es poden expandir les repeticions.",
   "error.wrong-component": "«{name}» és de tasques i no accepta esdeveniments.",
   "error.wrong-password": "La contrasenya actual no és correcta.",
+  "inbox.alreadyConverted": "Aquest element ja té una tasca vinculada.",
   "inbox.day.next": "El dia següent",
   "inbox.day.pick": "Triar el dia",
   "inbox.day.prev": "El dia abans",

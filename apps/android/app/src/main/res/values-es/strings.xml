@@ -421,6 +421,7 @@
     <string name="external_taskoperations">Operaciones con tareas</string>
     <string name="external_unavailablescope">Ámbito no disponible</string>
     <string name="external_verified">Conexión verificada.</string>
+    <string name="inbox_alreadyconverted">Este elemento ya tiene una tarea vinculada.</string>
     <string name="inbox_day_next">El día siguiente</string>
     <string name="inbox_day_pick">Elegir el día</string>
     <string name="inbox_day_prev">El día anterior</string>

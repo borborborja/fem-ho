@@ -435,6 +435,7 @@
   "error.window-required": "A window is needed: without one, recurrences cannot be expanded.",
   "error.wrong-component": "“{name}” is for tasks and does not accept events.",
   "error.wrong-password": "The current password is not correct.",
+  "inbox.alreadyConverted": "This item already has a linked task.",
   "inbox.day.next": "Next day",
   "inbox.day.pick": "Pick a day",
   "inbox.day.prev": "Previous day",

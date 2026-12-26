@@ -421,6 +421,7 @@
     <string name="external_taskoperations">Operacions amb tasques</string>
     <string name="external_unavailablescope">Àmbit no disponible</string>
     <string name="external_verified">Connexió verificada.</string>
+    <string name="inbox_alreadyconverted">Aquest element ja té una tasca vinculada.</string>
     <string name="inbox_day_next">El dia següent</string>
     <string name="inbox_day_pick">Triar el dia</string>
     <string name="inbox_day_prev">El dia abans</string>

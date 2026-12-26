@@ -75,6 +75,7 @@ export function InboxEventCard({
         border: '1px dashed var(--card-border)',
         borderRadius: 12,
         padding: '9px 11px',
+        overflowWrap: 'anywhere',
         display: 'flex',
         flexDirection: 'column',
         gap: 4,
@@ -88,7 +89,7 @@ export function InboxEventCard({
               width: 7,
               height: 7,
               borderRadius: '50%',
-              background: `var(${color})`,
+              background: color,
               flexShrink: 0,
               alignSelf: 'center',
             }}
@@ -125,13 +126,19 @@ export function InboxEventCard({
         >
           {event.calendar_name}
         </span>
-        {onToTask === undefined ? null : (
+        {onToTask === undefined || !event.in_inbox ? null : (
           <button
             type="button"
             className="plou-btn plou-btn-ghost"
             data-testid={`inbox-event-totask-${eventKey(event)}`}
             onClick={onToTask}
-            style={{ fontSize: 10.5, padding: '3px 9px' }}
+            style={{
+              fontSize: 11.5,
+              padding: '4px 8px',
+              minHeight: 28,
+              maxWidth: '56%',
+              whiteSpace: 'normal',
+            }}
           >
             {t('inbox.event.toTask')}
           </button>

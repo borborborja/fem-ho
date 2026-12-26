@@ -434,6 +434,7 @@
   "error.window-required": "Hace falta un periodo: sin él no se pueden expandir las repeticiones.",
   "error.wrong-component": "«{name}» es de tareas y no acepta eventos.",
   "error.wrong-password": "La contraseña actual no es correcta.",
+  "inbox.alreadyConverted": "Este elemento ya tiene una tarea vinculada.",
   "inbox.day.next": "El día siguiente",
   "inbox.day.pick": "Elegir el día",
   "inbox.day.prev": "El día anterior",

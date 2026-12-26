@@ -1108,8 +1108,14 @@ class AppViewModel(private val container: Container) : ViewModel() {
             }
             ensureActive()
             if (_calendar.value.request != request) return@launch
-            if (result.isSuccess) loadCalendar(request)
-            else _calendar.value = _calendar.value.copy(failed = true)
+            result.fold(
+                onSuccess = { mark ->
+                    // Una tasca vinculada té prioritat sobre l'ull. El servidor és qui ho sap.
+                    if (visible && !mark.inInbox) _actionError.value = R.string.inbox_alreadyconverted
+                    loadCalendar(request)
+                },
+                onFailure = { _actionError.value = R.string.calendarsuggestions_saveerror },
+            )
         }
     }
 
@@ -1140,7 +1146,7 @@ class AppViewModel(private val container: Container) : ViewModel() {
             if (result.isSuccess) refresh()
             if (_calendar.value.request != request) return@launch
             if (result.isSuccess) loadCalendar(request)
-            else _calendar.value = _calendar.value.copy(failed = true)
+            else _actionError.value = R.string.calendarsuggestions_saveerror
         }
     }
 

@@ -154,3 +154,69 @@ test('el tauler general ofereix l’únic àmbit, refresca la tasca i obre un di
   await expect(page.getByTestId('calendar-day')).toBeVisible();
   expect(new URL(page.url()).searchParams.get('date')).toBe(chosen);
 });
+
+test('fer una tasca des del calendari conserva el projecte i impedeix duplicar la cita', async ({
+  page,
+}) => {
+  const { scope_id, post } = await setup(page, 'convertir');
+  const { id: project_id } = await post('projects', { scope_id, name: 'Salut' });
+  const { id: calendar_id } = await post('calendars', {
+    scope_id,
+    name: 'Visites',
+    origin: 'local',
+    kind: 'events',
+  });
+  await post('events', {
+    calendar_id,
+    summary: 'Revisió de la vista',
+    starts_at: '2027-01-08T10:00:00Z',
+    ends_at: '2027-01-08T10:45:00Z',
+  });
+  await page.setViewportSize({ width: 320, height: 680 });
+  await page.goto(`/calendar?projects=${project_id}&scopes=${scope_id}&date=2027-01-08&view=day`);
+  const rail = page.getByTestId('inbox-rail');
+  const convert = rail.getByRole('button', { name: 'Fer-ne una tasca' });
+  await expect(convert).toBeVisible();
+  await page.route('**/api/v1/tasks', (route) => route.abort(), { times: 1 });
+  await convert.click();
+  await expect(page.getByTestId('toast')).toBeVisible();
+  const response = page.waitForResponse(
+    (response) =>
+      response.url().endsWith('/api/v1/tasks') && response.request().method() === 'POST',
+  );
+  await convert.click();
+  const task = (await (await response).json()) as { id: string };
+  expect(task).toMatchObject({ title: 'Revisió de la vista', project_id, due_date: '2027-01-08' });
+  await expect(page.getByTestId(`day-item-task:${task.id}`)).toBeVisible();
+  await expect(convert).toHaveCount(0);
+  const eye = rail.locator('[data-testid^="inbox-event-eye-"]');
+  await eye.click();
+  await expect(page.getByText('Aquest element ja té una tasca vinculada.')).toBeVisible();
+  await expect(eye).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('la bústia deixa plegar i desplegar un àmbit al calendari', async ({ page }) => {
+  const { scope_id, post, headers } = await setup(page, 'plegar');
+  const { id: other } = await post('scopes', {
+    name: 'Casa',
+    kind: 'individual',
+    color: '--plou-pink',
+  });
+  await expect(
+    await page.request.patch('/api/v1/auth/settings', { headers, data: { scope_mode: 'multi' } }),
+  ).toBeOK();
+  await post('tasks', { scope_id: other, title: 'Regar els testos', due_date: '2027-01-05' });
+  await post('tasks', { scope_id, title: 'Comprar sabó', due_date: '2027-01-05' });
+  await page.goto(`/calendar?scopes=${scope_id},${other}&date=2027-01-05`);
+  const rail = page.getByTestId('inbox-rail');
+  const group = rail.getByRole('button', { name: /casa/i });
+  await expect(group).toHaveAttribute('aria-expanded', 'true');
+  await group.click();
+  await expect(group).toHaveAttribute('aria-expanded', 'false');
+  await expect(rail).not.toContainText('Regar els testos');
+  await expect(rail).toContainText('Comprar sabó');
+  await page.reload();
+  await expect(group).toHaveAttribute('aria-expanded', 'false');
+  await group.click();
+  await expect(rail).toContainText('Regar els testos');
+});

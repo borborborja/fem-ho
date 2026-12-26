@@ -36,6 +36,7 @@ import { useToasts } from '../app/toasts.js';
 import { useApi } from '../app/useApi.js';
 import { useRouter } from '../app/router.js';
 import type { Calendar, EventOccurrence, Inbox, InboxMail } from '../app/types.js';
+import { useColumnGroups, useInboxActions } from '../board/useInboxActions.js';
 import { InboxRail } from '../board/InboxRail.js';
 import { ColumnQuickAdd } from '../board/ColumnQuickAdd.js';
 import type { QuickAddProps } from '../board/QuickAdd.js';
@@ -305,7 +306,7 @@ export function CalendarScreen({
       hidden_calendar_ids: hidden.includes(id)
         ? hidden.filter((value) => value !== id)
         : [...hidden, id],
-    });
+    }).catch(reportFailure);
   };
 
   /** El correu de la finestra, ja amb el dia calculat. */
@@ -451,11 +452,13 @@ export function CalendarScreen({
       : occurrences.find((o) => `${o.event_id}@${o.starts_at}` === opened);
 
   const openMail = mailByDay.find(({ item }) => `mail:${item.id}` === opened)?.item;
-  const toggleMail = async (item: InboxMail) => {
-    await api.post('/api/v1/inbox/mail', { message_id: item.id, visible: !item.in_inbox });
+  const { collapsed, toggleGroup } = useColumnGroups();
+  const inboxActions = useInboxActions(timezone, defaultFor, () => {
     inbox.reload();
     mail.reload();
-  };
+    events.reload();
+    tasques.reload();
+  });
 
   const weekDays = useMemo(() => {
     const first = weekStartOf(new Date(`${selected}T12:00:00`), start);
@@ -546,6 +549,7 @@ export function CalendarScreen({
           sourceKind: task.source_kind,
           fromCalendar: task.from_calendar,
           mcpActivity: task.mcp_activity,
+          progress: task.progress,
           time: task.due_time ?? undefined,
         }))}
       undated={(inbox.data?.undated ?? []).filter(projectVisible).map((task) => ({
@@ -556,6 +560,7 @@ export function CalendarScreen({
         sourceKind: task.source_kind,
         fromCalendar: task.from_calendar,
         mcpActivity: task.mcp_activity,
+        progress: task.progress,
       }))}
       scopes={scopes
         .filter((scope) => activeScopeIds.includes(scope.id))
@@ -590,23 +595,11 @@ export function CalendarScreen({
       onOpen={onOpenTask}
       events={inbox.data?.events}
       mail={inbox.data?.mail}
-      onMailToggle={(item) => void toggleMail(item).catch(reportFailure)}
-      onEventToggle={(event) => {
-        // El mateix gest que amb un correu: portar-lo a la llista o treure'l. Explícit i no
-        // `null`, perquè amb una font que per defecte no entra `null` no faria res.
-        void api
-          .post('/api/v1/inbox/events', {
-            calendar_id: event.calendar_id,
-            uid: event.uid,
-            recurrence_id: event.recurrence_id,
-            visible: !event.in_inbox,
-          })
-          .then(() => {
-            inbox.reload();
-            events.reload();
-          })
-          .catch(reportFailure);
-      }}
+      {...inboxActions.rail}
+      collapsed={Object.fromEntries(
+        activeScopeIds.map((id) => [id, collapsed[`inbox:${id}`] === true]),
+      )}
+      onToggleGroup={(scopeId) => toggleGroup('inbox', scopeId)}
       onChanged={() => {
         onListsChanged();
         inbox.reload();
@@ -891,7 +884,7 @@ export function CalendarScreen({
           timezone={timezone}
           onClose={() => setOpened(null)}
           onToggleInbox={async () => {
-            await toggleMail(openMail);
+            await inboxActions.toggleMail(openMail);
             setOpened(null);
           }}
         />
@@ -933,25 +926,9 @@ export function CalendarScreen({
                 }
               : undefined
           }
-          onToggleInbox={() => {
-            return api
-              .post('/api/v1/inbox/events', {
-                calendar_id: openItem.calendar_id,
-                uid: openItem.uid,
-                recurrence_id: openItem.recurrence_id,
-                /*
-                  Si hi és, se'n treu; si no hi és, s'hi torna a posar. **Tornar-hi envia
-                  `true` i no `null`**: `null` diria "val el defecte", i si el defecte
-                  d'aquella font és "no", tornar-hi no faria res i el botó semblaria
-                  espatllat.
-                */
-                visible: openItem.in_inbox ? false : true,
-              })
-              .then(() => {
-                setOpened(null);
-                events.reload();
-                inbox.reload();
-              });
+          onToggleInbox={async () => {
+            await inboxActions.toggleEvent(openItem);
+            setOpened(null);
           }}
         />
       )}

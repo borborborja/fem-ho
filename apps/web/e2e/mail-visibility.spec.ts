@@ -248,4 +248,11 @@ test('el correu de la vista diària obre la fitxa i actualitza també la bústia
   await expect(sheet).toHaveCount(0);
   await expect(item).not.toHaveAttribute('data-muted', 'true');
   await expect(page.getByTestId(`inbox-mail-${id}`)).toHaveCSS('border-left-style', 'solid');
+  await page.getByTestId(`inbox-mail-totask-${id}`).click();
+  // La regla canvia el missatge a «convertit». Només queda la tasca amb el seu origen.
+  await expect(page.getByTestId(`inbox-mail-${id}`)).toHaveCount(0);
+  await expect(item).toHaveCount(0);
+  await expect(
+    page.getByTestId('inbox-rail').getByRole('button', { name: /D’un correu Biblioteca/ }),
+  ).toBeVisible();
 });

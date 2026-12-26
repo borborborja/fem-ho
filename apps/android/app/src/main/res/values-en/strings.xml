@@ -421,6 +421,7 @@
     <string name="external_taskoperations">Task operations</string>
     <string name="external_unavailablescope">Unavailable scope</string>
     <string name="external_verified">Connection verified.</string>
+    <string name="inbox_alreadyconverted">This item already has a linked task.</string>
     <string name="inbox_day_next">Next day</string>
     <string name="inbox_day_pick">Pick a day</string>
     <string name="inbox_day_prev">Previous day</string>

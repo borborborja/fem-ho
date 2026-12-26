@@ -16,7 +16,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   comparePositions,
   createDoneDayFilter,
-  eventDateOf,
   projectFilter,
   generatePosition,
   isCurrentCalendarSuggestion,
@@ -36,6 +35,7 @@ import type { Board, CalendarTaskSuggestion, Inbox, Task } from '../app/types.js
 import { KanbanBoard, type BoardTask } from '../board/KanbanBoard.js';
 import type { DropPlacement } from '../board/dnd.js';
 import { ColumnQuickAdd, PlusIcon } from '../board/ColumnQuickAdd.js';
+import { useColumnGroups, useInboxActions } from '../board/useInboxActions.js';
 import { DayNavigator } from '../board/DayNavigator.js';
 import { DoneHeader } from '../board/DoneColumnView.js';
 import { useBoardQuery, useBoardSync } from '../sync/board-sync.js';
@@ -356,6 +356,7 @@ export function BoardScreen({
   const completion = useTimeCompletion();
   const [optimistic, setOptimistic] = useState<Record<string, TaskStatus>>({});
   const { notify } = useToasts();
+  const reportFailure = (cause: unknown) => notify(failureText(cause), { tone: 'error' });
   const [calendarStart, setCalendarStart] = useState<{
     item: CalendarTaskSuggestion;
     start: CalendarStart;
@@ -776,16 +777,8 @@ export function BoardScreen({
     );
   };
 
-  const toggleGroup = (status: TaskStatus, scopeId: string): void => {
-    const key = `${status}:${scopeId}`;
-    const current = settings.collapsed_groups ?? [];
-    const next = current.includes(key)
-      ? current.filter((value) => value !== key)
-      : [...current, key];
-    void updateSettings({ collapsed_groups: next });
-  };
-
-  const collapsed = Object.fromEntries((settings.collapsed_groups ?? []).map((key) => [key, true]));
+  const { collapsed, toggleGroup } = useColumnGroups();
+  const inboxActions = useInboxActions(profile.timezone, defaultFor, refresh);
 
   return (
     <div
@@ -876,72 +869,7 @@ export function BoardScreen({
         inbox={inboxCards.filter((task) => !represented.has(task.id))}
         inboxEvents={inbox.data?.events}
         inboxMail={inbox.data?.mail}
-        onEventToTask={(event) => {
-          /*
-            **La tasca neix amb el títol de la cita i la seva data**, i no buida: qui fa
-            això ja sap què és, i obligar-lo a reescriure-ho seria demanar-li que copiés
-            una cosa que ja té al davant.
-
-            La cita marxa de la bústia sola, perquè ara hi ha una tasca viva que hi
-            apunta: no cal amagar res.
-          */
-          void api
-            .post('/api/v1/tasks', {
-              id: uuidv7(),
-              scope_id: event.scope_id,
-              title: event.summary,
-              status: 'inbox',
-              position: generatePosition(null, null),
-              due_date: eventDateOf(profile.timezone, event.starts_at, event.all_day),
-              source_event: {
-                calendar_id: event.calendar_id,
-                uid: event.uid,
-                recurrence_id: event.recurrence_id,
-              },
-            })
-            .then(() => refresh());
-        }}
-        onEventToggle={(event) => {
-          /*
-            **L'ull, i no un «Treure».** Amagar-lo no l'esborra: segueix al calendari, i des
-            d'allà torna. El que ve d'una font no és nostre per esborrar-lo.
-
-            S'envia el contrari del que hi ha ara, i no `null`: `null` diria «val el defecte
-            de la font», i amb una que per defecte no entra —un RSS, una carpeta de correu—
-            tornar-hi no faria res i el botó semblaria espatllat.
-          */
-          void api
-            .post('/api/v1/inbox/events', {
-              calendar_id: event.calendar_id,
-              uid: event.uid,
-              recurrence_id: event.recurrence_id,
-              visible: !event.in_inbox,
-            })
-            .then(() => refresh());
-        }}
-        onMailToTask={(mail) => {
-          /*
-            **La destinació no la tria aquesta pantalla.** El servidor la treu de la regla
-            que va fer entrar el correu, i per això aquí no s'envia ni àmbit ni títol: si
-            es poguessin triar des del client, la barrera entre un text d'un desconegut i
-            el tauler de la casa seria una decisió de la interfície.
-          */
-          void api.post(`/api/v1/mail/messages/${mail.id}/convert`).then(() => refresh());
-        }}
-        onMailToggle={(mail) => {
-          /*
-            Treure'l de l'inbox **no l'esborra**: el correu segueix sencer al servidor i a la
-            vista de calendari, difuminat, i des d'allà el pots tornar a pujar. Per això el
-            botó diu «Treure de l'inbox» i no «Esborrar».
-
-            S'envia `false` explícit i no `null`: `null` diria «val el defecte de la
-            carpeta», i com que el defecte del correu és «no visible», tornar-hi no faria
-            res i el botó semblaria espatllat.
-          */
-          void api
-            .post('/api/v1/inbox/mail', { message_id: mail.id, visible: !mail.in_inbox })
-            .then(() => refresh());
-        }}
+        {...inboxActions.rail}
         inboxHeader={<DayNavigator value={day} onChange={setDay} today={today} />}
         inboxHeaderExtra={
           potFiltrar ? (
@@ -1020,8 +948,12 @@ export function BoardScreen({
           <DoneHeader
             today={today}
             hasActiveClear={doneDayFilter.hasActiveClear}
-            onClear={() => void updateSettings({ done_cleared_at: new Date().toISOString() })}
-            onShowAll={() => void updateSettings({ done_cleared_at: null })}
+            onClear={() =>
+              void updateSettings({ done_cleared_at: new Date().toISOString() }).catch(
+                reportFailure,
+              )
+            }
+            onShowAll={() => void updateSettings({ done_cleared_at: null }).catch(reportFailure)}
             day={doneDay}
             onPickDay={(day) => setDoneHistoryDay(day === today ? null : day)}
             onBackToToday={() => setDoneHistoryDay(null)}
