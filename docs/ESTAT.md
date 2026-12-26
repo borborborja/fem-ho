@@ -17,6 +17,8 @@ prova del filtre, les dates i l'afegida ràpida són comuns a la web i Android.
 
 A la web, el menú **+** permet crear una llista en una tasca nova o existent.
 La fitxa conserva els canvis si el desament falla i avisa abans de descartar-los.
+Si el Pomodoro se sincronitza mentre se n'edita la durada, el camp manté
+el focus i la xifra escrita.
 Es pot passar de la cita o del correu a la tasca amb el dia, el projecte i
 la tipologia corresponents. A Android es pot obrir una llista pinejada a
 l'altura del primer element i comprovar-ne el progrés des del menú.
@@ -32,16 +34,16 @@ El canvi de contrasenya del compte manté oberta la sessió que l'ha confirmat
 i tanca les altres. Els comptes sense permisos d'administració poden triar
 persones dels àmbits compartits sense consultar el directori d'administració.
 
-La base local d'Android migra de Room 8 a 9 per
-recordar si l'àmbit exigeix tipologia. No cal migrar la base del servidor.
+La base local d'Android migra de Room 8 a 9 per recordar si l'àmbit
+exigeix tipologia. No cal migrar la base del servidor.
 Les noves accions dels convidats requereixen el servidor actualitzat.
 
 En l'entorn local han passat les 18 comprovacions del projecte i 1.504
-proves amb SQLite i PostgreSQL. La prova que comprova els índexs dels
-adjunts després de reconstruir la taula només s'executa a SQLite.
-També han passat 332 proves de Chromium,
-168 proves de Kotlin i 24 proves instrumentades a cadascun dels emuladors
-d'Android 14 i 16. La instal·lació en un volum buit amb Podman ha superat
+proves amb SQLite i PostgreSQL. Només a SQLite es comproven els índexs
+dels adjunts després de reconstruir la taula.
+També han passat 333 proves de Chromium, 168 de Kotlin i 24 proves
+instrumentades a cadascun dels emuladors d'Android 14 i 16.
+La instal·lació en un volum buit amb Podman ha superat
 les 13 comprovacions. Queden pendents les proves en un telèfon físic
 i la publicació d'aquesta versió.
 
