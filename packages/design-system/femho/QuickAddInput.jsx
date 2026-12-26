@@ -40,12 +40,14 @@ export function QuickAddInput({
   ...rest
 }) {
   const listId = React.useId();
+  const anchor = React.useRef(null);
   const [focused, setFocused] = React.useState(false);
   const open = focused && suggestions.length > 0;
 
   return (
     <div style={{ ...style }} {...rest}>
       <div
+        ref={anchor}
         style={{
           background: 'var(--input-bg)',
           border: '1px solid var(--input-border)',
@@ -77,6 +79,8 @@ export function QuickAddInput({
                   padding: '3px 9px',
                   borderRadius: 100,
                   border: 'none',
+                  maxWidth: '100%',
+                  overflowWrap: 'anywhere',
                   cursor: 'pointer',
                   fontFamily: 'var(--font-sans)',
                   background:
@@ -133,6 +137,7 @@ export function QuickAddInput({
       {open ? (
         <MentionPopover
           id={listId}
+          anchorRef={anchor}
           suggestions={suggestions}
           activeIndex={activeSuggestion}
           onPick={onSuggestionPick}

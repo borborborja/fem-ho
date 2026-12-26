@@ -3,10 +3,9 @@ import React from 'react';
 /**
  * MentionPopover — el desplegable d'autocompletat de `#`, `@` i `$` (docs/04 §6).
  *
- * **Desplegable al desktop, full al mòbil.** No és una floritura: al mòbil, un
- * desplegable ancorat al cursor queda tapat pel teclat virtual justament quan
- * l'usuari acaba d'escriure el sigil, que és l'únic moment en què serveix. El full
- * des de baix es col·loca per sobre del teclat i es pot recórrer amb el polze.
+ * **Desplegable a l'escriptori, full al mòbil.** El camp del resum és a dalt i el
+ * del tauler a baix. Un full fix a peu de pantalla tapa just el que s'està escrivint.
+ * L'espai disponible depèn també de l'alçada del teclat virtual.
  *
  * El canvi el decideix una `matchMedia` i no una prop, perquè és una propietat del
  * dispositiu i no de qui el fa servir: si fos una prop, cada lloc que el munta hauria
@@ -38,6 +37,7 @@ export function useIsMobile() {
 
 export function MentionPopover({
   id,
+  anchorRef,
   suggestions = [],
   activeIndex = -1,
   onPick,
@@ -47,6 +47,50 @@ export function MentionPopover({
 }) {
   const mobile = useIsMobile();
   const list = React.useRef(null);
+  const visible = suggestions.length > 0 || emptyLabel !== undefined;
+  React.useLayoutEffect(() => {
+    const root = list.current;
+    const anchor = anchorRef?.current;
+    if (!root || !anchor) return;
+    // A la capa superior ni l'àrea de desplaçament del tauler ni la de la bústia
+    // retallen les opcions. El focus i el teclat continuen al camp de text.
+    root.showPopover?.();
+    const viewport = window.visualViewport;
+    const place = () => {
+      const field = anchor.getBoundingClientRect();
+      const x = viewport?.offsetLeft ?? 0;
+      const y = viewport?.offsetTop ?? 0;
+      const width = viewport?.width ?? window.innerWidth;
+      const height = viewport?.height ?? window.innerHeight;
+      const above = field.top - y - 12;
+      const below = y + height - field.bottom - 12;
+      const up = above > below && below < 260;
+      const available = Math.max(0, width - 16);
+      const size = mobile ? available : Math.min(available, Math.max(220, field.width));
+      Object.assign(root.style, {
+        width: `${size}px`,
+        left: `${Math.max(x + 8, Math.min(field.left, x + width - size - 8))}px`,
+        top: up ? 'auto' : `${field.bottom + 4}px`,
+        bottom: up ? `${window.innerHeight - field.top + 4}px` : 'auto',
+        maxHeight: `${Math.max(0, Math.min(up ? above : below, mobile ? height * 0.52 : 260))}px`,
+      });
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(anchor);
+    window.addEventListener('scroll', place, true);
+    window.addEventListener('resize', place);
+    viewport?.addEventListener('resize', place);
+    viewport?.addEventListener('scroll', place);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('scroll', place, true);
+      window.removeEventListener('resize', place);
+      viewport?.removeEventListener('resize', place);
+      viewport?.removeEventListener('scroll', place);
+      root.hidePopover?.();
+    };
+  }, [anchorRef, mobile, visible]);
   React.useLayoutEffect(() => {
     // Desplacem només la llista. Fer scrollIntoView també desplaçava la columna.
     const root = list.current;
@@ -57,34 +101,20 @@ export function MentionPopover({
     if (row.bottom > bounds.bottom) root.scrollTop += row.bottom - bounds.bottom;
     else if (row.top < bounds.top) root.scrollTop += row.top - bounds.top;
   }, [activeIndex, suggestions]);
-  if (suggestions.length === 0 && emptyLabel === undefined) return null;
-
-  const sheet = mobile
-    ? {
-        position: 'fixed',
-        left: 0,
-        right: 0,
-        bottom: 0,
-        margin: 0,
-        borderRadius: '18px 18px 0 0',
-        // Per sobre de la barra superior (z-index 30) i dels modals de contingut.
-        zIndex: 60,
-        maxHeight: '52vh',
-        // El teclat virtual no ha de tapar l'últim element de la llista.
-        paddingBottom: 'calc(8px + env(safe-area-inset-bottom, 0px))',
-      }
-    : {};
+  if (!visible) return null;
 
   return (
     <ul
       ref={list}
+      popover={anchorRef ? 'manual' : undefined}
       id={id}
       role="listbox"
       data-testid="quickadd-suggestions"
       data-variant={mobile ? 'sheet' : 'popover'}
       style={{
         listStyle: 'none',
-        margin: '4px 0 0',
+        margin: anchorRef ? 0 : '4px 0 0',
+        boxSizing: 'border-box',
         padding: 4,
         // Flota per damunt del contingut: ha de ser opac. `--card-bg` és translúcid en
         // tema fosc i deixaria llegir el que hi ha a sota.
@@ -96,7 +126,7 @@ export function MentionPopover({
         overflowY: 'auto',
         overflowWrap: 'anywhere',
         overscrollBehavior: 'contain',
-        ...sheet,
+        ...(anchorRef ? { position: 'fixed', inset: 'auto', zIndex: 60 } : {}),
         ...style,
       }}
       {...rest}
@@ -116,12 +146,9 @@ export function MentionPopover({
             role="option"
             aria-selected={index === activeIndex}
             data-testid={`suggestion-${suggestion.id}`}
-            onMouseDown={(event) => {
-              // `mousedown` i no `click`: amb `click`, l'input perd el focus abans i el
-              // desplegable es tanca sol.
-              event.preventDefault();
-              onPick?.(suggestion);
-            }}
+            // Conserva el focus fins al clic, que també poden activar els lectors de pantalla.
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => onPick?.(suggestion)}
             style={{
               display: 'flex',
               alignItems: 'center',
@@ -129,6 +156,7 @@ export function MentionPopover({
               // Al mòbil, àrea tàctil de 44px (docs/02 §10).
               padding: mobile ? '12px 12px' : '7px 10px',
               minHeight: mobile ? 44 : undefined,
+              boxSizing: 'border-box',
               borderRadius: 10,
               cursor: 'pointer',
               fontSize: 13,
