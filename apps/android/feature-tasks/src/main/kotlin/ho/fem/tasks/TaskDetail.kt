@@ -51,10 +51,14 @@ import ho.fem.designsystem.FemhoText
 import ho.fem.designsystem.SubtaskRow
 import ho.fem.designsystem.SubtaskRowActions
 import ho.fem.model.AiMode
+import ho.fem.model.CalendarDate
 import ho.fem.model.Checklist
 import ho.fem.model.Subtask
 import ho.fem.model.Task
 import ho.fem.model.TaskStatus
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
 
 data class TaskDetailLabels(
     val title: String,
@@ -64,6 +68,7 @@ data class TaskDetailLabels(
     val dueDate: String,
     val dueTime: String,
     val deadline: String,
+    val clearField: String,
     val recurrence: String,
     val recurrenceNone: String,
     val recurrenceDaily: String,
@@ -140,6 +145,7 @@ private val TaskEditsSaver = mapSaver<Map<String, String?>>(
 @Composable
 fun TaskDetail(
     task: Task,
+    zone: ZoneId,
     subtasks: List<Subtask>,
     checklists: List<Checklist>,
     projects: List<ho.fem.model.Project>,
@@ -287,52 +293,31 @@ fun TaskDetail(
 
         aiTaskContent()
 
-        Text(labels.project, color = Femho.colors.inkSoft, fontSize = FemhoText.meta)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            val scopeProjects = projects.filter { it.scopeId == task.scopeId }
-            val options = listOf<Triple<String?, String, String>>(Triple(null, labels.noProject, "task-project-none")) +
-                scopeProjects.map { Triple(it.id, it.name, "task-project-${it.id}") }
-            options.forEach { (optionId, optionLabel, tag) ->
-                Text(
-                    text = optionLabel,
-                    color = if (projectId == optionId) Femho.onBrand else Femho.colors.inkSoft,
-                    fontSize = FemhoText.meta,
-                    fontWeight = if (projectId == optionId) FontWeight.Bold else FontWeight.Medium,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(FemhoShape.pill))
-                        .background(if (projectId == optionId) Femho.colors.plouBlue else Femho.colors.ghostBg)
-                        .clickable { edit("project_id", optionId, task.projectId) }
-                        .heightIn(min = FemhoSize.touch)
-                        .padding(horizontal = 12.dp, vertical = 12.dp)
-                        .testTag(tag),
-                )
-            }
+        TaskProjectField(labels, projects.filter { it.scopeId == task.scopeId }, projectId) {
+            edit("project_id", it, task.projectId)
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            OutlinedTextField(
-                value = dueDate,
-                onValueChange = { edit("due_date", it.ifBlank { null }, task.dueDate) },
-                singleLine = true,
-                label = { Text(labels.dueDate) },
-                modifier = Modifier.weight(1f).testTag("task-due-date"),
-            )
-            OutlinedTextField(
-                value = dueTime,
-                onValueChange = { edit("due_time", it.ifBlank { null }, task.dueTime) },
-                singleLine = true,
-                label = { Text(labels.dueTime) },
-                modifier = Modifier.weight(1f).testTag("task-due-time"),
-            )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TaskDateField(
+                labels.dueDate, runCatching { LocalDate.parse(dueDate) }.getOrNull(), zone,
+                "task-due-date", labels.clearField, Modifier.weight(1.25f),
+            ) { edit("due_date", it?.toString(), task.dueDate) }
+            TaskTimeField(
+                labels.dueTime, runCatching { LocalTime.parse(dueTime) }.getOrNull(), zone,
+                labels.clearField, Modifier.weight(1f),
+            ) { edit("due_time", it, task.dueTime) }
         }
 
-        OutlinedTextField(
-            value = deadline,
-            onValueChange = { edit("deadline", it.ifBlank { null }, task.deadline) },
-            singleLine = true,
-            label = { Text(labels.deadline) },
-            modifier = Modifier.fillMaxWidth().testTag("task-deadline"),
-        )
+        TaskDateField(
+            labels.deadline, CalendarDate.event(deadline, false, zone)?.day, zone,
+            "task-deadline", labels.clearField, Modifier.fillMaxWidth(),
+        ) { day ->
+            // Si es recupera el dia original també se'n conserva l'hora exacta, fins i
+            // tot per a tasques rebudes de CalDAV amb un termini a migdia.
+            val original = task.deadline?.let { CalendarDate.event(it, false, zone)?.day }
+            val value = if (day == original) task.deadline else day?.let { CalendarDate.lastInstantOfDay(it, zone).toString() }
+            edit("deadline", value, task.deadline)
+        }
 
         Text(labels.recurrence, color = Femho.colors.inkSoft, fontSize = FemhoText.meta)
         val recurrences = listOf(

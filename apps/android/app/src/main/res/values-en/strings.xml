@@ -690,6 +690,7 @@
     <string name="reports_values">Show values</string>
     <string name="reports_visibility">Time includes your sessions, and other people’s sessions only where you have permission to view them.</string>
     <string name="reports_week">Week</string>
+    <string name="search_clear">Clear search</string>
     <string name="search_error">Couldn’t complete the search.</string>
     <string name="search_hint">Type at least two characters to search for tasks.</string>
     <string name="search_more">Show more results</string>
@@ -1033,16 +1034,19 @@
     <string name="setup_title">Let\'s begin</string>
     <string name="share_accesses">Visits</string>
     <string name="share_copyfailed">Couldn’t copy the link. Select it and copy it manually.</string>
+    <string name="share_createfailed">Couldn’t create the link. Check the details and try again.</string>
     <string name="share_enter">Enter</string>
     <string name="share_entername">What is your name?</string>
     <string name="share_enterpassword">This link asks for a password</string>
     <string name="share_expired">This link is no longer valid.</string>
     <string name="share_expiresat">Expires on</string>
+    <string name="share_invalidviews">Enter a whole number of visits greater than zero.</string>
     <string name="share_lastaccess">Last visit</string>
     <string name="share_maxviews">Maximum visits</string>
     <string name="share_oncewarning">Copy the link now. You won’t be able to retrieve it after closing this window.</string>
     <string name="share_password">Password</string>
     <string name="share_passwordplaceholder">No password</string>
+    <string name="share_pastdate">Choose today or a later date.</string>
     <string name="share_permission">What the person opening the link can do</string>
     <string name="share_permission_check">Check items</string>
     <string name="share_permission_comment">Check and comment</string>
@@ -1050,6 +1054,7 @@
     <string name="share_pointsto">Points to</string>
     <string name="share_requirename">Ask for the name of whoever comes in</string>
     <string name="share_revoke">Revoke</string>
+    <string name="share_revokeconfirm">Revoke this link? People who have it will lose access.</string>
     <string name="share_revoked">Revoked</string>
     <string name="share_title">Share</string>
     <string name="share_wrong">There is no way in with that.</string>
@@ -1140,6 +1145,7 @@
     <string name="task_attachmenttoobig">The file is over the {limit_mb} MB limit.</string>
     <string name="task_checklists">Simple lists</string>
     <string name="task_choosescope">Choose a scope</string>
+    <string name="task_clearfield">Clear {field}</string>
     <string name="task_comments">Comments</string>
     <string name="task_deadline">Deadline</string>
     <string name="task_deleteconfirm">Permanently delete “{title}”? Its subtasks and lists will also be deleted. If it came from a calendar event, the event will be kept.</string>

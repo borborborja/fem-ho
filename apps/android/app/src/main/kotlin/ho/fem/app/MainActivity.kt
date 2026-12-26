@@ -1618,8 +1618,8 @@ private fun TaskDetailSheet(model: AppViewModel) {
     openTask?.let { task ->
         val context = androidx.compose.ui.platform.LocalContext.current
         val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0] ?: Locale.getDefault()
-        val activityTime = remember(locale, timezone) {
-            val zone = runCatching { ZoneId.of(timezone) }.getOrElse { ZoneId.systemDefault() }
+        val zone = remember(timezone) { runCatching { ZoneId.of(timezone) }.getOrElse { ZoneId.systemDefault() } }
+        val activityTime = remember(locale, zone) {
             DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).withLocale(locale).withZone(zone)
         }
         val picker = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -1654,6 +1654,7 @@ private fun TaskDetailSheet(model: AppViewModel) {
         }
         TaskDetail(
             task = task,
+            zone = zone,
             subtasks = taskLists.subtasks,
             checklists = taskLists.checklists,
             projects = projects,
@@ -1671,6 +1672,7 @@ private fun TaskDetailSheet(model: AppViewModel) {
                 dueDate = stringResource(R.string.task_duedate),
                 dueTime = stringResource(R.string.task_duetime),
                 deadline = stringResource(R.string.task_deadline),
+                clearField = stringResource(R.string.task_clearfield),
                 recurrence = stringResource(R.string.task_recurrence),
                 recurrenceNone = stringResource(R.string.task_recurrence_none),
                 recurrenceDaily = stringResource(R.string.task_recurrence_daily),
@@ -3190,6 +3192,8 @@ private fun SearchHost(model: AppViewModel, onBoard: () -> Unit) {
     val openTask by model.openTask.collectAsStateWithLifecycle()
     var text by rememberSaveable { mutableStateOf("") }
     val query = text.trim()
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val clearSearch = stringResource(R.string.search_clear)
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
 
     LaunchedEffect(Unit) { focus.requestFocus() }
@@ -3229,6 +3233,19 @@ private fun SearchHost(model: AppViewModel, onBoard: () -> Unit) {
             onValueChange = { text = it },
             singleLine = true,
             placeholder = { Text(stringResource(R.string.search_placeholder)) },
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { focusManager.clearFocus() }),
+            trailingIcon = if (text.isEmpty()) null else {
+                {
+                    androidx.compose.material3.IconButton(
+                        onClick = {
+                            text = ""
+                            focus.requestFocus()
+                        },
+                        modifier = Modifier.testTag("search-clear").semantics { contentDescription = clearSearch },
+                    ) { Text("×", color = Femho.colors.ink) }
+                }
+            },
             modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("search-input"),
         )
 
@@ -3244,7 +3261,10 @@ private fun SearchHost(model: AppViewModel, onBoard: () -> Unit) {
                             project = scopes.firstOrNull { it.id == task.scopeId }?.name,
                             time = task.dueTime,
                             done = task.status == TaskStatus.DONE,
-                            onOpen = { model.open(task) },
+                            onOpen = {
+                                focusManager.clearFocus()
+                                model.open(task)
+                            },
                             modifier = Modifier.testTag("search-result-${task.id}"),
                             extraMetadata = taskOriginMetadata(task),
                         )

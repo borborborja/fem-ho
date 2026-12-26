@@ -34,6 +34,8 @@ import ho.fem.model.ActivityNotificationKind
 import java.net.HttpURLConnection
 import java.net.URL
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -78,8 +80,18 @@ class AndroidDailyFlowTest {
         verifyCompletedTasks(control, scope, token)
         verifyPomodoro(control, scope, token)
         tag("board-task-$task").performClick()
-        tag("task-deadline").assertTextContains(date, substring = true)
+        val formatter = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
+            .withLocale(target.resources.configuration.locales[0])
+        val dayLabel = LocalDate.parse(date).format(formatter)
+        tag("task-deadline")
+        compose.onNodeWithTag("task-deadline").assertTextContains(dayLabel, substring = true)
+        compose.onNodeWithTag("task-due-date").assertTextContains(dayLabel, substring = true)
+        tag("task-project").performClick()
+        tag("task-project-${argument("secondProjectId")}").performClick()
+        compose.onNodeWithTag("task-project").assertTextContains("Personal project B", substring = true)
+        tag("task-deadline-clear").performClick()
         tag("task-close").performClick()
+        tag("task-discard-draft").performClick()
         tag("open-search").performClick()
         tag("search-input").performTextReplacement("Android fixture")
         tag("search-result-$task")
@@ -88,8 +100,12 @@ class AndroidDailyFlowTest {
         compose.onAllNodes(hasTestTag("search-result-$task"), useUnmergedTree = true).assertCountEquals(0)
         tag("search-input").performTextReplacement("Android fixture")
         tag("search-result-$task").performClick()
+        tag("task-project")
+        compose.onNodeWithTag("task-project").assertTextContains("Personal project A", substring = true)
+        compose.onNodeWithTag("task-deadline").assertTextContains(dayLabel, substring = true)
         tag("task-close").performClick()
-        tag("search-input").performTextReplacement("")
+        tag("search-clear").performClick()
+        tag("search-input").assertTextContains("")
         compose.onAllNodes(hasTestTag("search-result-$task"), useUnmergedTree = true).assertCountEquals(0)
         tag("search-back").performClick()
         verifyProjectFilter(task, scope, control, token)

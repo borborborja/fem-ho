@@ -690,6 +690,7 @@
     <string name="reports_values">Mostra els valors</string>
     <string name="reports_visibility">La dedicació inclou els teus blocs i els de tot l’àmbit només quan tens permís per veure’ls.</string>
     <string name="reports_week">Setmana</string>
+    <string name="search_clear">Esborra la cerca</string>
     <string name="search_error">No s’ha pogut completar la cerca.</string>
     <string name="search_hint">Escriu almenys dos caràcters per cercar tasques.</string>
     <string name="search_more">Mostra més resultats</string>
@@ -1033,16 +1034,19 @@
     <string name="setup_title">Comencem</string>
     <string name="share_accesses">Accessos</string>
     <string name="share_copyfailed">No s’ha pogut copiar l’enllaç. Selecciona’l i copia’l manualment.</string>
+    <string name="share_createfailed">No s’ha pogut crear l’enllaç. Revisa les dades i torna-ho a provar.</string>
     <string name="share_enter">Entrar</string>
     <string name="share_entername">Com et dius?</string>
     <string name="share_enterpassword">Aquest enllaç demana una contrasenya</string>
     <string name="share_expired">Aquest enllaç ja no és vàlid.</string>
     <string name="share_expiresat">Caduca el</string>
+    <string name="share_invalidviews">Escriu un nombre enter de visites més gran que zero.</string>
     <string name="share_lastaccess">Últim accés</string>
     <string name="share_maxviews">Visites màximes</string>
     <string name="share_oncewarning">Copia l’enllaç ara. Quan tanquis aquesta finestra ja no es podrà recuperar.</string>
     <string name="share_password">Contrasenya</string>
     <string name="share_passwordplaceholder">Sense contrasenya</string>
+    <string name="share_pastdate">Tria avui o una data futura.</string>
     <string name="share_permission">Què pot fer qui obri l\'enllaç</string>
     <string name="share_permission_check">Marcar ítems</string>
     <string name="share_permission_comment">Marcar i comentar</string>
@@ -1050,6 +1054,7 @@
     <string name="share_pointsto">Apunta a</string>
     <string name="share_requirename">Demanar el nom a qui hi entri</string>
     <string name="share_revoke">Revocar</string>
+    <string name="share_revokeconfirm">Vols revocar aquest enllaç? Les persones que el tinguin ja no el podran obrir.</string>
     <string name="share_revoked">Revocat</string>
     <string name="share_title">Compartir</string>
     <string name="share_wrong">No hi ha manera d\'entrar amb això.</string>
@@ -1140,6 +1145,7 @@
     <string name="task_attachmenttoobig">El fitxer passa del límit de {limit_mb} MB.</string>
     <string name="task_checklists">Llistes senzilles</string>
     <string name="task_choosescope">Tria un àmbit</string>
+    <string name="task_clearfield">Esborra el valor de «{field}»</string>
     <string name="task_comments">Comentaris</string>
     <string name="task_deadline">Data límit</string>
     <string name="task_deleteconfirm">Vols esborrar definitivament «{title}»? També s’esborraran les seves subtasques i llistes. Si prové d’un esdeveniment del calendari, l’esdeveniment es conservarà.</string>

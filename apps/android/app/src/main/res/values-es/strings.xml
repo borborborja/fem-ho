@@ -690,6 +690,7 @@
     <string name="reports_values">Muestra los valores</string>
     <string name="reports_visibility">La dedicación incluye tus bloques y los de todo el ámbito solo cuando tienes permiso para verlos.</string>
     <string name="reports_week">Semana</string>
+    <string name="search_clear">Borra la búsqueda</string>
     <string name="search_error">No se ha podido completar la búsqueda.</string>
     <string name="search_hint">Escribe al menos dos caracteres para buscar tareas.</string>
     <string name="search_more">Mostrar más resultados</string>
@@ -1033,16 +1034,19 @@
     <string name="setup_title">Empecemos</string>
     <string name="share_accesses">Accesos</string>
     <string name="share_copyfailed">No se ha podido copiar el enlace. Selecciónalo y cópialo manualmente.</string>
+    <string name="share_createfailed">No se ha podido crear el enlace. Revisa los datos y vuelve a intentarlo.</string>
     <string name="share_enter">Entrar</string>
     <string name="share_entername">¿Cómo te llamas?</string>
     <string name="share_enterpassword">Este enlace pide una contraseña</string>
     <string name="share_expired">Este enlace ya no es válido.</string>
     <string name="share_expiresat">Caduca el</string>
+    <string name="share_invalidviews">Escribe un número entero de visitas mayor que cero.</string>
     <string name="share_lastaccess">Último acceso</string>
     <string name="share_maxviews">Visitas máximas</string>
     <string name="share_oncewarning">Copia el enlace ahora. Al cerrar esta ventana ya no podrás recuperarlo.</string>
     <string name="share_password">Contraseña</string>
     <string name="share_passwordplaceholder">Sin contraseña</string>
+    <string name="share_pastdate">Elige hoy o una fecha posterior.</string>
     <string name="share_permission">Qué puede hacer quien abra el enlace</string>
     <string name="share_permission_check">Marcar elementos</string>
     <string name="share_permission_comment">Marcar y comentar</string>
@@ -1050,6 +1054,7 @@
     <string name="share_pointsto">Apunta a</string>
     <string name="share_requirename">Pedir el nombre a quien entre</string>
     <string name="share_revoke">Revocar</string>
+    <string name="share_revokeconfirm">¿Quieres revocar este enlace? Las personas que lo tengan ya no podrán abrirlo.</string>
     <string name="share_revoked">Revocado</string>
     <string name="share_title">Compartir</string>
     <string name="share_wrong">No hay manera de entrar con esto.</string>
@@ -1140,6 +1145,7 @@
     <string name="task_attachmenttoobig">El archivo supera el límite de {limit_mb} MB.</string>
     <string name="task_checklists">Listas sencillas</string>
     <string name="task_choosescope">Elige un ámbito</string>
+    <string name="task_clearfield">Borra el valor de «{field}»</string>
     <string name="task_comments">Comentarios</string>
     <string name="task_deadline">Fecha límite</string>
     <string name="task_deleteconfirm">¿Quieres borrar definitivamente «{title}»? También se borrarán sus subtareas y listas. Si procede de un evento del calendario, el evento se conservará.</string>
