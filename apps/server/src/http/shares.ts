@@ -15,8 +15,13 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { auditedTransaction } from '../audit/audited-transaction.js';
 import { PolicyError, unauthenticated } from '../policy/errors.js';
 import type { Principal } from '../policy/principal.js';
-import { listComments } from '../services/comments.js';
-import { listChecklists, updateChecklistItem } from '../services/checklists.js';
+import { addComment, listComments, type Comment } from '../services/comments.js';
+import {
+  listChecklists,
+  updateChecklistItem,
+  type ChecklistView,
+  type ChecklistItemView,
+} from '../services/checklists.js';
 import {
   createShare,
   getShare,
@@ -249,37 +254,49 @@ function registerPublicRoutes(app: FastifyInstance, secret: SecretProvider): voi
     }
 
     const guest = guestPrincipal(result.share, result.guestRef, result.guestName);
-    const content = await loadSharedContent(app, guest, result.share);
+    let content: Record<string, unknown>;
+    try {
+      content = await loadSharedContent(app, guest, result.share);
+    } catch (error) {
+      // Una tasca retirada o que ja no pot veure qui la compartia tampoc
+      // està disponible per al convidat. No enviem detalls interns d'àmbit.
+      if (!(error instanceof PolicyError)) throw error;
+      void reply.code(401).send({ reason: 'needs_password' });
+      return;
+    }
 
     void reply.code(200);
     return {
       permission: result.share.permission,
+      visit: result.visit,
       guest_ref: result.guestRef,
       guest_label: guest.label,
       ...content,
     };
   });
 
-  /**
-   * Marcar un ítem des d'un enllaç.
-   *
-   * **Escriu a les dades reals** i deixa la seva entrada a `activity_log` amb
-   * `actor_type='guest'` i `source='share'` (docs/10 §5). La cascada amunt s'aplica
-   * igual: qui marca l'últim ítem de la maleta completa la subtasca com ho faria
-   * qualsevol.
-   */
-  app.post('/s/:token/items/:itemId', async (request, reply) => {
-    void reply.headers(PUBLIC_HEADERS);
+  // Els clients antics poden fer el primer gest sense haver obert la pàgina.
+  // El navegador ja du el comprovant de visita i no ha de gastar-ne cap més.
+  app.post('/s/:token/items/:itemId', (request, reply) => act(request, reply, 'check'));
+  app.post('/s/:token/comments', (request, reply) => act(request, reply, 'comment'));
 
+  async function act(request: FastifyRequest, reply: FastifyReply, action: 'check' | 'comment') {
+    void reply.headers(PUBLIC_HEADERS);
     if (app.connection === undefined) {
       void reply.code(503).send({ error: 'The instance has no database.' });
       return;
     }
-
-    const { token, itemId } = request.params as { token: string; itemId: string };
-    const body = (request.body ?? {}) as { done?: boolean; name?: string };
-
-    request.log.info({ share: anonymiseToken(token) }, 'un convidat marca un ítem');
+    const { token, itemId } = request.params as { token: string; itemId?: string };
+    const body = (request.body ?? {}) as Record<string, unknown>;
+    if (action === 'check' && typeof body.done !== 'boolean') {
+      void reply.code(422).send({ reason: 'done-required' });
+      return;
+    }
+    if (body.visit !== undefined && typeof body.visit !== 'string') {
+      void reply.code(401).send({ reason: 'unavailable' });
+      return;
+    }
+    request.log.info({ share: anonymiseToken(token), action }, 'acció del convidat');
 
     const opened = await auditedTransaction(
       app.connection.db,
@@ -287,7 +304,12 @@ function registerPublicRoutes(app: FastifyInstance, secret: SecretProvider): voi
       (ctx) =>
         openShare(
           ctx,
-          { token, name: typeof body.name === 'string' ? body.name : undefined },
+          {
+            token,
+            visit: typeof body.visit === 'string' ? body.visit : undefined,
+            name: typeof body.name === 'string' ? body.name : undefined,
+            password: typeof body.password === 'string' ? body.password : undefined,
+          },
           secret(),
         ),
       { engine: app.connection.engine },
@@ -299,21 +321,35 @@ function registerPublicRoutes(app: FastifyInstance, secret: SecretProvider): voi
     }
 
     const guest = guestPrincipal(opened.share, opened.guestRef, opened.guestName);
-    if (!guest.capabilities.has('checklists:write')) {
-      // Un enllaç de només veure no marca res, i el motiu és accionable.
-      void reply.code(403).send({ reason: 'read-only' });
-      return;
-    }
-
+    const options = { engine: app.connection.engine };
     try {
+      if (action === 'comment') {
+        const taskId = opened.share.task_id;
+        if (!taskId || !guest.capabilities.has('comments:write')) {
+          void reply.code(403).send({ reason: 'read-only' });
+          return;
+        }
+        const comment = typeof body.body === 'string' ? body.body : '';
+        const result = await auditedTransaction(
+          app.connection.db,
+          guest,
+          (ctx) => addComment(ctx, guest, taskId, comment),
+          options,
+        );
+        void reply.code(201);
+        return publicComment(result);
+      }
+      if (!itemId || !guest.capabilities.has('checklists:write')) {
+        void reply.code(403).send({ reason: 'read-only' });
+        return;
+      }
       const result = await auditedTransaction(
         app.connection.db,
         guest,
         (ctx) => updateChecklistItem(ctx, guest, itemId, { done: body.done === true }),
-        { engine: app.connection.engine },
+        options,
       );
-      void reply.code(200);
-      return result;
+      return { item: publicItem(result.item), cascade: result.cascade };
     } catch (error) {
       if (error instanceof PolicyError) {
         void reply.code(error.status).send({ reason: error.type });
@@ -321,7 +357,21 @@ function registerPublicRoutes(app: FastifyInstance, secret: SecretProvider): voi
       }
       throw error;
     }
-  });
+  }
+}
+
+// La pàgina pública no necessita els identificadors d'autors, els camps
+// interns de la tasca ni el nom de la tasca mare d'una llista compartida.
+function publicComment({ id, body, guest_name }: Comment) {
+  return { id, body, guest_name };
+}
+
+function publicItem({ id, text, done }: ChecklistItemView) {
+  return { id, text, done };
+}
+
+function publicChecklist({ id, name, items }: ChecklistView) {
+  return { id, name, items: items.map(publicItem) };
 }
 
 /**
@@ -357,9 +407,12 @@ async function loadSharedContent(
   if (share.task_id !== null) {
     const task = await getTask(db, owner, share.task_id);
     return {
-      task,
-      checklists: await listChecklists(db, owner, share.task_id),
-      comments: share.permission === 'comment' ? await listComments(db, owner, share.task_id) : [],
+      task: { id: task.id, title: task.title, description: task.description },
+      checklists: (await listChecklists(db, owner, share.task_id)).map(publicChecklist),
+      comments:
+        share.permission === 'comment'
+          ? (await listComments(db, owner, share.task_id)).map(publicComment)
+          : [],
     };
   }
 
@@ -373,8 +426,13 @@ async function loadSharedContent(
     SELECT task_id FROM checklists WHERE id = ${share.checklist_id} AND deleted_at IS NULL
   `.execute(db);
   const taskId = found.rows[0]?.task_id;
-  if (taskId === undefined) return { checklists: [] };
+  if (taskId === undefined) return { checklists: [], comments: [] };
 
   const totes = await listChecklists(db, owner, taskId);
-  return { checklists: totes.filter((checklist) => checklist.id === share.checklist_id) };
+  return {
+    checklists: totes
+      .filter((checklist) => checklist.id === share.checklist_id)
+      .map(publicChecklist),
+    comments: [],
+  };
 }

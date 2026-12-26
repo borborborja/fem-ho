@@ -17,6 +17,7 @@ import { hasCapability, type Principal } from '../policy/principal.js';
 import { clearAttention, raiseAttention } from './attention.js';
 import { claim, releaseIfHeld } from './leases.js';
 import { assertScopeAccess } from './scopes.js';
+import { assertGuestTarget } from './shares.js';
 
 export interface Comment {
   id: string;
@@ -73,11 +74,14 @@ export async function insertTaskComment(
       'An empty comment says nothing: write the reason in it.',
     );
   }
+  if (principal.kind === 'guest') await assertGuestTarget(ctx, principal, taskId);
+  // El propietari cedeix accés a la tasca, però el comentari és del convidat.
+  const author = principal.kind === 'guest' ? null : principal.userId;
   await sql`
-    INSERT INTO comments (id, task_id, author_id, author_agent_id, guest_name, body,
+    INSERT INTO comments (id, task_id, author_id, author_agent_id, guest_name, share_id, body,
                           created_at, updated_at)
-    VALUES (${id}, ${taskId}, ${principal.userId}, ${principal.agentId ?? null},
-            ${principal.label ?? null}, ${body.trim()}, ${ctx.now}, ${ctx.now})
+    VALUES (${id}, ${taskId}, ${author}, ${principal.agentId ?? null},
+            ${principal.label ?? null}, ${principal.shareId ?? null}, ${body.trim()}, ${ctx.now}, ${ctx.now})
   `.execute(ctx.tx);
 
   /**
@@ -114,7 +118,7 @@ export async function insertTaskComment(
   return {
     id,
     task_id: taskId,
-    author_id: principal.userId,
+    author_id: author,
     agent_id: principal.agentId ?? null,
     guest_name: principal.label ?? null,
     body: body.trim(),

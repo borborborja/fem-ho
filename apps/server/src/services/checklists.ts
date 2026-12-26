@@ -24,6 +24,7 @@
  * per distingir-la d'un gest directe de l'usuari a l'historial.
  */
 
+import { assertGuestTarget } from './shares.js';
 import { sql } from 'kysely';
 import { v7 as uuidv7 } from 'uuid';
 import { generatePosition } from '@fem-ho/contracts';
@@ -407,6 +408,11 @@ export async function updateChecklistItem(
   if (item === undefined) throw notFound('item', itemId);
 
   const { checklist, taskId, scopeId } = await taskOfChecklist(ctx.tx, item.checklist_id);
+  if (principal.kind === 'guest') {
+    if (input.text !== undefined || input.position !== undefined)
+      throw missingCapability('checklists:write');
+    await assertGuestTarget(ctx, principal, taskId, item.checklist_id);
+  }
   await assertScopeAccess(ctx.tx, principal, scopeId);
 
   const wasDone = isTrue(item.done);
