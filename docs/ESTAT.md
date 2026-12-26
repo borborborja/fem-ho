@@ -35,16 +35,20 @@ i tanca les altres. Els comptes sense permisos d'administració poden triar
 persones dels àmbits compartits sense consultar el directori d'administració.
 
 La base local d'Android migra de Room 8 a 9 per recordar si l'àmbit
-exigeix tipologia. No cal migrar la base del servidor.
+exigeix tipologia. Si una tasca creada sense connexió no en té i el servidor
+la rebutja, es pot completar la tipologia a l'avís del tauler. S'ha comprovat
+l'actualització des de la versió 0.30.2 amb una tasca pendent d'enviar.
+No cal migrar la base del servidor.
 Les noves accions dels convidats requereixen el servidor actualitzat.
 
 En l'entorn local han passat les 18 comprovacions del projecte i 1.504
 proves amb SQLite i PostgreSQL. Només a SQLite es comproven els índexs
 dels adjunts després de reconstruir la taula.
-També han passat 333 proves de Chromium, 168 de Kotlin i 24 proves
+També han passat 333 proves de Chromium, 169 de Kotlin i 24 proves
 instrumentades a cadascun dels emuladors d'Android 14 i 16.
-La instal·lació en un volum buit amb Podman ha superat
-les 13 comprovacions. Queden pendents les proves en un telèfon físic
+La instal·lació en un volum buit amb Podman ha superat les 13 comprovacions.
+Han passat també les 24 comprovacions amb nginx i Caddy en HTTP local.
+Queden pendents les proves en un telèfon físic
 i la publicació d'aquesta versió.
 
 ## Foto de perfil i botó IA a Fet · 0.30.2

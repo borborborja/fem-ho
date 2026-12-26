@@ -165,15 +165,23 @@ moure un cop vençut el límit. Els canvis fets sense connexió es desen a la cu
 
 Aquesta és la raó de ser de l'app nativa.
 
-**La base de dades local és la font de veritat de la UI.** La interfície llegeix sempre de local i mai espera la xarxa. Tot el que es pot fer connectat es pot fer desconnectat: crear, editar, moure, completar, afegir ítems.
+**El tauler llegeix les tasques de la base de dades local.** Amb el compte
+ja sincronitzat es poden crear, editar, moure i completar tasques i afegir
+ítems sense connexió. Les operacions que consulten el servidor, com crear
+un enllaç públic, necessiten connexió.
 
-Cada mutació entra a una **cua de sortida** i s'aplica a local immediatament. Els identificadors i les posicions es generen al client (D3, D4), així que res depèn d'una resposta del servidor.
+Els canvis de les tasques entren a la **cua de sortida** i s'apliquen
+localment. El client genera els identificadors i les posicions (D3, D4).
 
 La sincronització la fa el gestor de treball en segon pla, amb restricció de xarxa i espera exponencial. Es dispara quan es recupera la connexió, quan l'app passa a primer pla, periòdicament, i quan arriba una notificació.
 
 El contracte està a [`06-sync.md`](06-sync.md) i és el mateix que fa servir la web.
 
-**A la UI**: pastilla discreta "N canvis pendents" quan la cua no és buida. Les entitats amb canvis pendents duen un punt petit. Si una mutació falla de manera permanent, es mostra un avís que permet reintentar o descartar — mai es descarta en silenci.
+La capçalera indica quants canvis hi ha pendents. Si el servidor en rebutja
+algun, l'avís del tauler obre la revisió. Si falta la tipologia obligatòria
+d'una tasca nova, es pot triar una de les de l'àmbit i tornar a enviar la tasca
+amb el mateix identificador. El descart d'una alta rebutjada demana confirmació
+perquè també elimina els canvis locals que en depenen.
 
 ---
 
