@@ -13,6 +13,7 @@ import { validate as isUuid } from 'uuid';
 import { match, useRouter } from './router.js';
 import { useSession, useSessionData } from './session.js';
 import { needsScopeModeWizard, resolveScopeMode } from './scope-mode.js';
+import { ShortcutHelp } from './ShortcutHelp.js';
 import { installShortcuts } from './shortcuts.js';
 import { reduceMotion } from './theme.js';
 import { ToastProvider, useToasts } from './toasts.js';
@@ -302,17 +303,43 @@ function AppShell() {
     [navigate],
   );
 
+  // La mateixa tria ha de sobreviure als canvis de vista amb botó, drecera o paleta.
+  // Els cursors i la data, en canvi, només tenen sentit dins la seva pantalla.
+  const filteredPath = (path: string): string => {
+    const query = new URLSearchParams();
+    if (fromQuery) query.set('scopes', activeScopeIds.join(','));
+    if (projectIds.length) query.set('projects', projectIds.join(','));
+    return query.size ? `${path}?${query.toString()}` : path;
+  };
+  const changeScopes = (ids: string[]): void => {
+    dismiss('last-scope');
+    setQuery({ scopes: ids.join(','), projects: null, task_cursor: null, session_cursor: null });
+  };
+  const showHelp = () =>
+    notify(<ShortcutHelp single={mode === 'single'} />, { id: 'shortcuts', persistent: true });
+  const showSearch = (): void => {
+    if (route.path === '/search') {
+      boardRef.current?.querySelector<HTMLInputElement>('input[type="search"]')?.select();
+    } else navigate(filteredPath('/search'));
+  };
+  const wizard = needsScopeModeWizard(instance, settings);
   useEffect(() => {
+    if (wizard) return;
     return installShortcuts({
       onQuickAdd: () => {
         const field = boardRef.current?.querySelector<HTMLInputElement>('input[role="combobox"]');
         field?.focus();
       },
-      onTasks: () => navigate('/'),
-      onCalendar: () => navigate('/calendar'),
+      onTasks: () => navigate(filteredPath('/')),
+      onCalendar: () => navigate(filteredPath('/calendar')),
       onScope: (index) => {
+        if (!['/', '/board', '/calendar', '/informes'].includes(route.path)) return;
         const scope = scopes[index];
         if (scope === undefined) return;
+        if (mode === 'single') {
+          if (!activeScopeIds.includes(scope.id)) changeScopes([scope.id]);
+          return;
+        }
         const next = activeScopeIds.includes(scope.id)
           ? activeScopeIds.filter((id) => id !== scope.id)
           : [...activeScopeIds, scope.id];
@@ -320,20 +347,30 @@ function AppShell() {
           notify(t('nav.lastScope'), { id: 'last-scope' });
           return;
         }
-        dismiss('last-scope');
-        setQuery({ scopes: next.join(','), projects: null });
+        changeScopes(next);
       },
-      onDashboard: () => navigate('/dashboard'),
+      onDashboard: () => navigate(filteredPath('/dashboard')),
       onSettings: () => navigate('/settings'),
-      onSearch: () => navigate('/search'),
-      onHelp: () => notify(t('shortcuts.title'), { id: 'shortcuts' }),
+      onSearch: showSearch,
+      onHelp: showHelp,
       onPalette: () => setPaletteOpen((open) => !open),
       onEscape: () => {
         clearToasts();
         setPaletteOpen(false);
       },
     });
-  }, [navigate, scopes, activeScopeIds, setQuery, notify, dismiss, clearToasts]);
+  }, [
+    navigate,
+    scopes,
+    activeScopeIds,
+    setQuery,
+    notify,
+    dismiss,
+    clearToasts,
+    mode,
+    wizard,
+    route,
+  ]);
 
   /**
    * **La primera pregunta va abans que res, i abans que Ajustos.**
@@ -360,11 +397,37 @@ function AppShell() {
     navigate(`/informes?${query.toString()}`, { replace: true });
   }, [route.path, navigate]);
 
-  if (needsScopeModeWizard(instance, settings)) return <WelcomeScreen />;
+  if (wizard) return <WelcomeScreen />;
 
   // Ajustos no porta ni switch de vista ni chips d'àmbit (docs/02 §9), i per tant no
   // porta `TopBar`: es pinta sencera.
-  if (route.path === '/settings') return <SettingsScreen />;
+  const settingsScreen = route.path === '/settings';
+
+  const palette = paletteOpen ? (
+    <CommandPalette
+      destinations={[
+        { id: 'tasks', label: t('nav.tasks'), href: filteredPath('/') },
+        { id: 'calendar', label: t('nav.calendar'), href: filteredPath('/calendar') },
+        { id: 'reports', label: t('reports.title'), href: filteredPath('/informes') },
+        { id: 'dashboard', label: t('nav.dashboard'), href: filteredPath('/dashboard') },
+        { id: 'search', label: t('nav.search'), href: filteredPath('/search') },
+        { id: 'settings', label: t('nav.settings'), href: '/settings' },
+      ]}
+      onNavigate={navigate}
+      onOpenTask={(id) => {
+        if (settingsScreen) navigate(filteredPath('/'));
+        setOpenTask(id);
+      }}
+      onClose={() => setPaletteOpen(false)}
+    />
+  ) : null;
+  if (settingsScreen)
+    return (
+      <>
+        <SettingsScreen />
+        {palette}
+      </>
+    );
 
   const view =
     route.path === '/calendar' ? 'calendar' : route.path === '/informes' ? 'reports' : 'tasks';
@@ -413,21 +476,16 @@ function AppShell() {
       }}
     >
       <TopBar
-        view={view}
+        view={showsBoard || view !== 'tasks' ? view : null}
+        onSearch={showSearch}
+        onHelp={showHelp}
+        filteredPath={filteredPath}
         activeScopeIds={activeScopeIds}
         /**
          * Canviar d'àmbits **buida els projectes triats** (docs/02 §2): un projecte d'un
          * àmbit que s'acaba d'apagar filtraria el tauler sense que es vegi per què.
          */
-        onActiveScopesChange={(ids) => {
-          dismiss('last-scope');
-          setQuery({
-            scopes: ids.join(','),
-            projects: null,
-            task_cursor: null,
-            session_cursor: null,
-          });
-        }}
+        onActiveScopesChange={changeScopes}
         projectIds={projectIds}
         onProjectsChange={(ids) =>
           setQuery({
@@ -470,7 +528,7 @@ function AppShell() {
           width: '100%',
           boxSizing: 'border-box',
           margin: '0 auto',
-          padding: '20px 28px calc(28px + env(safe-area-inset-bottom, 0px))',
+          padding: '20px var(--app-gutter) calc(28px + env(safe-area-inset-bottom, 0px))',
           /**
            * **El tauler omple la pantalla; la resta creix amb el contingut.**
            *
@@ -506,10 +564,10 @@ function AppShell() {
             <ListScreen
               checklistId={list.id!}
               onOpenTask={setOpenTask}
-              onBack={() => navigate('/')}
+              onBack={() => navigate(filteredPath('/'))}
             />
           ) : route.path === '/search' ? (
-            <SearchScreen onOpenTask={setOpenTask} />
+            <SearchScreen reloadKey={reloadKey} onOpenTask={setOpenTask} />
           ) : route.path === '/informes' ||
             route.path === '/registre' ||
             route.path === '/estadistiques' ? (
@@ -568,7 +626,7 @@ function AppShell() {
             onShare={setSharingTask}
             onOpenList={(checklistId) => {
               setNewTask(null);
-              navigate(`/lists/${checklistId}`);
+              navigate(filteredPath(`/lists/${checklistId}`));
             }}
           />
         )}
@@ -585,7 +643,7 @@ function AppShell() {
             onShare={setSharingTask}
             onOpenList={(checklistId) => {
               setOpenTask(null);
-              navigate(`/lists/${checklistId}`);
+              navigate(filteredPath(`/lists/${checklistId}`));
             }}
           />
         )}
@@ -595,21 +653,7 @@ function AppShell() {
         <ShareTaskDialog taskId={sharingTask} onClose={() => setSharingTask(null)} />
       )}
 
-      {paletteOpen ? (
-        <CommandPalette
-          destinations={[
-            { id: 'tasks', label: t('nav.tasks'), href: '/' },
-            { id: 'calendar', label: t('nav.calendar'), href: '/calendar' },
-            { id: 'reports', label: t('reports.title'), href: '/informes' },
-            { id: 'dashboard', label: t('nav.dashboard'), href: '/dashboard' },
-            { id: 'search', label: t('nav.search'), href: '/search' },
-            { id: 'settings', label: t('nav.settings'), href: '/settings' },
-          ]}
-          onNavigate={navigate}
-          onOpenTask={setOpenTask}
-          onClose={() => setPaletteOpen(false)}
-        />
-      ) : null}
+      {palette}
     </div>
   );
 }

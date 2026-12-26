@@ -679,6 +679,11 @@
     <string name="reports_values">Mostra els valors</string>
     <string name="reports_visibility">La dedicació inclou els teus blocs i els de tot l’àmbit només quan tens permís per veure’ls.</string>
     <string name="reports_week">Setmana</string>
+    <string name="search_error">No s’ha pogut completar la cerca.</string>
+    <string name="search_hint">Escriu almenys dos caràcters per cercar tasques.</string>
+    <string name="search_more">Mostra més resultats</string>
+    <string name="search_placeholder">Cerca una tasca…</string>
+    <string name="search_title">Cerca a tots els àmbits</string>
     <string name="settings_about">Sobre</string>
     <string name="settings_accent">Accent</string>
     <string name="settings_accent_default">Per defecte</string>
@@ -1039,8 +1044,10 @@
     <string name="shortcuts_close">Tancar</string>
     <string name="shortcuts_dashboard">Tauler general</string>
     <string name="shortcuts_help">Aquesta ajuda</string>
+    <string name="shortcuts_palette">Paleta d’ordres</string>
     <string name="shortcuts_quickadd">Anar a l\'afegida ràpida</string>
     <string name="shortcuts_scopen">Commutar l\'àmbit N</string>
+    <string name="shortcuts_scopeselect">Tria l’àmbit N</string>
     <string name="shortcuts_search">Cercar</string>
     <string name="shortcuts_settings">Ajustos</string>
     <string name="shortcuts_tasks">Tasques</string>

@@ -390,31 +390,49 @@ class AppViewModel(private val container: Container) : ViewModel() {
 
     // ------------------------------------------------------------------ Cerca
 
-    private val _searchResults = MutableStateFlow<List<Task>>(emptyList())
-    val searchResults: StateFlow<List<Task>> = _searchResults.asStateFlow()
+    data class SearchState(
+        val query: String = "",
+        val results: List<Task> = emptyList(),
+        val cursor: String? = null,
+        val loading: Boolean = false,
+        val failed: Boolean = false,
+    )
 
-    private val _searchLoading = MutableStateFlow(false)
-    val searchLoading: StateFlow<Boolean> = _searchLoading.asStateFlow()
+    private var searchJob: Job? = null
+    private val _search = MutableStateFlow(SearchState())
+    val searchState = _search.asStateFlow()
 
-    /**
-     * Cerca de tasques, amb el mateix límit que la web (8).
-     *
-     * El debounce viu a la pantalla (250ms), com a la web: aquí només es demana quan la
-     * pantalla ja ha decidit que toca. `q` ja arriba retallada i amb mínim 2 caràcters.
-     */
-    fun search(q: String) {
+    fun search(query: String, more: Boolean = false) {
         val sessionAccount = activeAccount ?: return
-        sessionScope.launch {
-            _searchLoading.value = true
-            runCatching { container.api(sessionAccount).search(q, 8) }
-                .onSuccess { _searchResults.value = it.data }
-                .onFailure { _searchResults.value = emptyList() }
-            _searchLoading.value = false
+        val previous = _search.value
+        if (more && (previous.query != query || previous.loading || previous.cursor == null)) return
+        searchJob?.cancel()
+        val start = if (more) previous else SearchState(query = query)
+        _search.value = start.copy(loading = query.length >= 2, failed = false)
+        if (query.length < 2) return
+        searchJob = sessionScope.launch {
+            if (!more) kotlinx.coroutines.delay(250)
+            // El client de xarxa pot acabar després d'una cancel·lació. Només la
+            // consulta vigent pot publicar resultats o l'error d'una pàgina.
+            val result = runCatching { container.api(sessionAccount).search(query, 30, start.cursor) }
+            currentCoroutineContext().ensureActive()
+            _search.value = result.fold(
+                onSuccess = { page ->
+                    SearchState(
+                        query = query,
+                        results = (start.results + page.data).distinctBy { it.id },
+                        cursor = page.nextCursor,
+                    )
+                },
+                onFailure = { start.copy(loading = false, failed = true) },
+            )
         }
     }
 
     fun clearSearch() {
-        _searchResults.value = emptyList()
+        searchJob?.cancel()
+        searchJob = null
+        _search.value = SearchState()
     }
 
     // ------------------------------------------------------------------ Admin
@@ -602,8 +620,7 @@ class AppViewModel(private val container: Container) : ViewModel() {
         _openTask.value = null
         _taskSaveError.value = false
         _taskSaving.value = false
-        _searchResults.value = emptyList()
-        _searchLoading.value = false
+        clearSearch()
         _adminUsers.value = emptyList()
         _adminInviteUrl.value = null
         _adminError.value = null

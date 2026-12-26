@@ -307,10 +307,7 @@ data class Board(val columns: List<BoardColumn> = emptyList()) {
 }
 
 /**
- * Una pàgina de resultats de la cerca (`GET /api/v1/search`).
- *
- * El mateix `TaskPage` de la web (openapi.yaml:5923): l'app només en fa servir la
- * primera pàgina, amb `limit=8`, i els altres camps no cal ni llegir-los.
+ * Una pàgina de la cerca. El cursor és opac i s'envia tal com arriba.
  */
 @Serializable
 data class TaskPage(

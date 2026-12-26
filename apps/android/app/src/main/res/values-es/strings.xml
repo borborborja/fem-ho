@@ -679,6 +679,11 @@
     <string name="reports_values">Muestra los valores</string>
     <string name="reports_visibility">La dedicación incluye tus bloques y los de todo el ámbito solo cuando tienes permiso para verlos.</string>
     <string name="reports_week">Semana</string>
+    <string name="search_error">No se ha podido completar la búsqueda.</string>
+    <string name="search_hint">Escribe al menos dos caracteres para buscar tareas.</string>
+    <string name="search_more">Mostrar más resultados</string>
+    <string name="search_placeholder">Busca una tarea…</string>
+    <string name="search_title">Buscar en todos los ámbitos</string>
     <string name="settings_about">Acerca de</string>
     <string name="settings_accent">Acento</string>
     <string name="settings_accent_default">Por defecto</string>
@@ -1039,8 +1044,10 @@
     <string name="shortcuts_close">Cerrar</string>
     <string name="shortcuts_dashboard">Vista general</string>
     <string name="shortcuts_help">Esta ayuda</string>
+    <string name="shortcuts_palette">Paleta de comandos</string>
     <string name="shortcuts_quickadd">Ir al añadido rápido</string>
     <string name="shortcuts_scopen">Conmutar el ámbito N</string>
+    <string name="shortcuts_scopeselect">Seleccionar el ámbito N</string>
     <string name="shortcuts_search">Buscar</string>
     <string name="shortcuts_settings">Ajustes</string>
     <string name="shortcuts_tasks">Tareas</string>

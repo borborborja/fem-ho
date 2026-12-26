@@ -1223,10 +1223,11 @@ class FemhoApi(
 
     // ------------------------------------------------------------------ Cerca
 
-    /** La primera pàgina de la cerca, amb el límit que demana la pantalla (8). */
-    suspend fun search(q: String, limit: Int? = null): TaskPage {
-        val query = "?q=${java.net.URLEncoder.encode(q, "UTF-8")}" +
-            (if (limit != null) "&limit=$limit" else "")
+    suspend fun search(q: String, limit: Int? = null, cursor: String? = null): TaskPage {
+        fun encode(value: String) = java.net.URLEncoder.encode(value, "UTF-8")
+        val query = "?q=${encode(q)}" +
+            (if (limit != null) "&limit=$limit" else "") +
+            (if (cursor != null) "&cursor=${encode(cursor)}" else "")
         return get("/api/v1/search$query")
     }
 

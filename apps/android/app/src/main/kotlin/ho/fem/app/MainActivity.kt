@@ -29,7 +29,10 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Text
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
@@ -42,6 +45,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -3100,28 +3104,30 @@ private fun Section(
 
 @Composable
 private fun SearchHost(model: AppViewModel, onBoard: () -> Unit) {
-    val results by model.searchResults.collectAsStateWithLifecycle()
-    val loading by model.searchLoading.collectAsStateWithLifecycle()
+    val state by model.searchState.collectAsStateWithLifecycle()
     val scopes by model.scopes.collectAsStateWithLifecycle()
-    var query by remember { mutableStateOf("") }
+    val openTask by model.openTask.collectAsStateWithLifecycle()
+    var text by rememberSaveable { mutableStateOf("") }
+    val query = text.trim()
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
 
-    // El debounce de 250ms de la web (SearchScreen.tsx:39): no es demana a cada tecla.
-    androidx.compose.runtime.LaunchedEffect(query) {
-        delay(250)
-        val q = query.trim()
-        if (q.length >= 2) model.search(q) else model.clearSearch()
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    LaunchedEffect(query, openTask == null) {
+        if (openTask == null) model.search(query)
+    }
+    DisposableEffect(model) {
+        onDispose { model.clearSearch() }
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(Femho.pageBackground)
-            .verticalScroll(rememberScrollState())
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
-            text = stringResource(R.string.nav_backtoboard),
+            text = stringResource(R.string.nav_back),
             color = Femho.colors.inkSoft,
             fontSize = FemhoText.body,
             modifier = Modifier
@@ -3131,40 +3137,61 @@ private fun SearchHost(model: AppViewModel, onBoard: () -> Unit) {
                 .testTag("search-back"),
         )
         Text(
-            text = stringResource(R.string.nav_search),
+            text = stringResource(R.string.search_title),
             color = Femho.colors.ink,
             fontSize = FemhoText.columnTitle,
             fontWeight = FontWeight.ExtraBold,
         )
 
         androidx.compose.material3.OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
+            value = text,
+            onValueChange = { text = it },
             singleLine = true,
-            placeholder = { Text(stringResource(R.string.nav_search)) },
-            modifier = Modifier.fillMaxWidth().testTag("search-input"),
+            placeholder = { Text(stringResource(R.string.search_placeholder)) },
+            modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("search-input"),
         )
 
-        when {
-            query.trim().length < 2 -> Unit
-            loading -> Loading()
-            results.isEmpty() -> Text(
-                text = stringResource(R.string.state_empty_search),
-                color = Femho.colors.inkSoft,
-                fontSize = FemhoText.body,
-                modifier = Modifier.testTag("search-empty"),
-            )
-            else -> results.forEach { task ->
-                TaskCard(
-                    title = task.title,
-                    // La pastilla d'àmbit a cada resultat: aquí es barregen tots (la web).
-                    project = scopes.firstOrNull { it.id == task.scopeId }?.name,
-                    time = task.dueTime,
-                    done = task.status == TaskStatus.DONE,
-                    onOpen = { model.open(task) },
-                    modifier = Modifier.testTag("search-result-${'$'}{task.id}"),
-                    extraMetadata = taskOriginMetadata(task),
-                )
+        key(query) {
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().weight(1f).testTag("search-results"),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (state.query == query) {
+                    items(state.results, key = { it.id }) { task ->
+                        TaskCard(
+                            title = task.title,
+                            project = scopes.firstOrNull { it.id == task.scopeId }?.name,
+                            time = task.dueTime,
+                            done = task.status == TaskStatus.DONE,
+                            onOpen = { model.open(task) },
+                            modifier = Modifier.testTag("search-result-${task.id}"),
+                            extraMetadata = taskOriginMetadata(task),
+                        )
+                    }
+                }
+                item {
+                    when {
+                        query.length < 2 -> Text(stringResource(R.string.search_hint), color = Femho.colors.inkSoft)
+                        state.query != query || state.loading -> Loading()
+                        state.failed -> {
+                            Text(stringResource(R.string.search_error), color = Femho.colors.inkSoft)
+                            androidx.compose.material3.TextButton(
+                                onClick = { model.search(query, more = state.cursor != null) },
+                                modifier = Modifier.testTag("search-retry"),
+                            ) { Text(stringResource(R.string.nav_retry)) }
+                        }
+                        state.results.isEmpty() -> Text(
+                            text = stringResource(R.string.state_empty_search),
+                            color = Femho.colors.inkSoft,
+                            fontSize = FemhoText.body,
+                            modifier = Modifier.testTag("search-empty"),
+                        )
+                        state.cursor != null -> androidx.compose.material3.TextButton(
+                            onClick = { model.search(query, more = true) },
+                            modifier = Modifier.testTag("search-more"),
+                        ) { Text(stringResource(R.string.search_more)) }
+                    }
+                }
             }
         }
     }
