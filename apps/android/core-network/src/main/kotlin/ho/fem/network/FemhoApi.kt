@@ -408,6 +408,7 @@ class FemhoApi(
         assigneeIds: List<String>,
         /** D'on ve, si ve d'una cita: calendari, uid i ocurrència. */
         sourceEvent: Triple<String, String, String?>? = null,
+        dueDate: String? = null,
     ): Task = post(
         "/api/v1/tasks",
         buildMap {
@@ -416,6 +417,7 @@ class FemhoApi(
             put("title", title)
             if (projectId != null) put("project_id", projectId)
             if (assigneeIds.isNotEmpty()) put("assignee_ids", assigneeIds)
+            if (dueDate != null) put("due_date", dueDate)
             if (sourceEvent != null) {
                 put(
                     "source_event",

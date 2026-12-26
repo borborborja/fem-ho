@@ -1,10 +1,12 @@
-import type { Project } from './types.js';
+import type { components } from './generated/api.js';
+type Project = Pick<components['schemas']['Project'], 'id' | 'scope_id'>;
 
 /** La selecció d'un àmbit no amaga cap tasca dels altres (P7). */
 export function projectFilter(projects: Project[], selected: string[]) {
+  const active = new Set(selected);
   const byScope = new Map<string, Set<string>>();
   for (const project of projects) {
-    if (!selected.includes(project.id)) continue;
+    if (!active.has(project.id)) continue;
     const ids = byScope.get(project.scope_id) ?? new Set<string>();
     ids.add(project.id);
     byScope.set(project.scope_id, ids);

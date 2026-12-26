@@ -82,6 +82,7 @@ import ho.fem.model.CalendarDate
 import ho.fem.model.CalendarTaskStart
 import ho.fem.model.CalendarTaskSuggestion
 import ho.fem.model.Project
+import ho.fem.model.ProjectSelection
 import ho.fem.model.Scope
 import ho.fem.model.Task
 import ho.fem.model.TaskStatus
@@ -1149,14 +1150,8 @@ private fun BoardHost(
      * de mirar si el projecte de la tasca és a la llista: una tasca d'un àmbit sense tria
      * hi ha de ser igualment, i una **sense projecte** d'un àmbit amb tria, no.
      */
-    val visible = if (activeProjects.isEmpty()) {
-        perAmbit
-    } else {
-        perAmbit.filter { task ->
-            val teTria = projects.any { it.scopeId == task.scopeId && it.id in activeProjects }
-            if (!teTria) true else task.projectId != null && task.projectId in activeProjects
-        }
-    }
+    val selection = remember(projects, activeProjects) { ProjectSelection(projects, activeProjects) }
+    val visible = perAmbit.filter { selection.visible(it.scopeId, it.projectId) }
 
     val hasDoingTasks = visible.any { it.status == TaskStatus.DOING }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -1183,7 +1178,7 @@ private fun BoardHost(
     val visibleTasks = visible.associateBy { it.id }
     val scheduled = if (aiBoard) emptyList() else scopeSuggestions.filter { item ->
         val task = visibleTasks[item.taskId]
-        (projects.none { it.scopeId == item.scopeId && it.id in activeProjects } || item.projectId in activeProjects) &&
+        selection.visible(item.scopeId, item.projectId) &&
             (task == null || task.status in listOf(TaskStatus.TODO, TaskStatus.INBOX))
     }
     val calendarGroups = scheduled.groupBy { it.column(suggestionTime) }
@@ -1839,6 +1834,9 @@ private fun CalendarHost(
 ) {
     val scopes by model.scopes.collectAsStateWithLifecycle()
     val scopeIds by model.activeScopes.collectAsStateWithLifecycle()
+    val projects by model.projects.collectAsStateWithLifecycle()
+    val activeProjects by model.activeProjects.collectAsStateWithLifecycle()
+    val selection = remember(projects, activeProjects) { ProjectSelection(projects, activeProjects) }
     val pending by model.pending.collectAsStateWithLifecycle()
     val tasks by model.tasks.collectAsStateWithLifecycle()
     val calendar by model.calendar.collectAsStateWithLifecycle()
@@ -1873,7 +1871,7 @@ private fun CalendarHost(
     val ownedScopes = scopes.filter { it.ownerId == ownerId }.mapTo(mutableSetOf()) { it.id }
     val googleCalendars = calendars.filter { it.sourceProvider == "google" && it.scopeId in ownedScopes }
     val writableCalendars = googleCalendars.filter { it.writable && (scopeIds.isEmpty() || it.scopeId in scopeIds) }
-    var openGoogleEvent by remember { mutableStateOf<ho.fem.model.EventOccurrence?>(null) }
+    var openEvent by remember { mutableStateOf<ho.fem.model.EventOccurrence?>(null) }
     var editGoogleEvent by remember { mutableStateOf(false) }
     var createGoogleEvent by remember { mutableStateOf(false) }
     var deleteGoogleEvent by remember { mutableStateOf(false) }
@@ -1890,13 +1888,15 @@ private fun CalendarHost(
 
     fun googleChangeQueued() {
         queuedGoogleChanges += 1
-        openGoogleEvent = null
+        openEvent = null
         createGoogleEvent = false
         editGoogleEvent = false
         googleSaving = false
         googleFailed = false
     }
 
+    val dateLabel = java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM)
+        .withLocale(java.util.Locale.forLanguageTag(appLocale))
     val labels = CalendarLabels(
         // Els noms surten del CLDR i no del catàleg: `java.time` i `Intl` porten la
         // mateixa base, o sigui que les dues apps diuen el mateix sense escriure-ho dues
@@ -1911,15 +1911,15 @@ private fun CalendarHost(
     val colors = scopes.associate { it.id to palette.scopeColor(it.color) }
     val scopeNames = if (Femho.isEink) scopes.associate { it.id to it.name } else emptyMap()
     val fallback = palette.inkFaint
-    val scopedTasks = if (scopeIds.isEmpty()) tasks else tasks.filter { it.scopeId in scopeIds }
+    val scopedTasks = tasks.filter {
+        (scopeIds.isEmpty() || it.scopeId in scopeIds) && selection.visible(it.scopeId, it.projectId)
+    }
     val agenda = buildList {
         response?.events.orEmpty().forEach { occurrence ->
             val date = CalendarDate.event(occurrence.startsAt, occurrence.allDay, zone) ?: return@forEach
             add(date.day to AgendaEntry(
                 occurrence.summary, colors[occurrence.scopeId] ?: fallback, date.timeLabel, scopeNames[occurrence.scopeId],
-                onOpen = if (occurrence.googleCanEdit) {
-                    { openGoogleEvent = occurrence; googleFailed = false }
-                } else null,
+                onOpen = { openEvent = occurrence; googleFailed = false },
             ))
         }
         scopedTasks.forEach { task ->
@@ -1945,6 +1945,10 @@ private fun CalendarHost(
     Column(Modifier.fillMaxSize()) {
         TopBar(
             scopes = scopes,
+            projects = projects,
+            activeProjects = activeProjects,
+            onToggleProject = model::toggleProject,
+            onAllProjects = model::clearProjectsOfScope,
             active = scopeIds.toSet(),
             pending = pending,
             view = Screen.CALENDAR,
@@ -2034,8 +2038,6 @@ private fun CalendarHost(
                     onSelect = { selectedDay = it.toString() },
                 )
             }
-            val dateLabel = java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM)
-                .withLocale(java.util.Locale.forLanguageTag(appLocale))
             val showEmpty = response?.let { !it.loading && !it.failed } == true
             if (mode == CalendarMode.WEEK) {
                 Text(
@@ -2074,14 +2076,14 @@ private fun CalendarHost(
                 ),
                 onOpenTask = model::open,
                 onEventToTask = { model.eventToTask(it, request) },
-                onEventToggle = { model.setEventInInbox(it, visible = !it.inInbox, request = request) },
+                onEventToggle = { model.setEventInInbox(it.calendarId, it.uid, it.recurrenceId, !it.inInbox, request) },
                 eventTime = { CalendarDate.event(it.startsAt, it.allDay, zone)?.timeLabel.orEmpty() },
                 taskMetadata = { taskOriginMetadata(it)?.invoke() },
             )
         }
     }
 
-    val editing = openGoogleEvent
+    val editing = openEvent
     if (createGoogleEvent || (editGoogleEvent && editing != null)) {
         GoogleCalendarEventEditor(
             model, selected, zone, writableCalendars, scopes.associate { it.id to it.name },
@@ -2092,25 +2094,60 @@ private fun CalendarHost(
     } else if (editing != null && !deleteGoogleEvent) {
         val duplicate = googleChanges.any { it.eventId == editing.eventId }
         androidx.compose.material3.AlertDialog(
-            onDismissRequest = { if (!googleSaving) openGoogleEvent = null },
+            onDismissRequest = { if (!googleSaving) openEvent = null },
             title = { Text(editing.summary) },
             text = {
-                Column {
-                    editing.location?.takeIf { it.isNotEmpty() }?.let { Text(it) }
-                    if (googleFailed) Text(stringResource(R.string.calendar_google_failed), color = Femho.colors.dangerText)
-                    androidx.compose.material3.TextButton(
-                        enabled = !duplicate && !googleSaving,
-                        onClick = { editGoogleEvent = true },
-                    ) { Text(stringResource(R.string.calendar_google_edit)) }
-                    androidx.compose.material3.TextButton(
-                        enabled = !duplicate && !googleSaving,
-                        onClick = { deleteGoogleEvent = true },
-                    ) { Text(stringResource(R.string.nav_delete)) }
+                Column(
+                    Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    // Les cites locals i subscrites es poden consultar igual que les de Google.
+                    // En una de tot el dia, el final és la primera data que ja no hi pertany.
+                    val start = CalendarDate.event(editing.startsAt, editing.allDay, zone)
+                    val end = CalendarDate.event(editing.endsAt, editing.allDay, zone)
+                    if (start != null) {
+                        val lastDay = if (editing.allDay) end?.day?.minusDays(1) else end?.day
+                        Text(buildString {
+                            append(start.day.format(dateLabel))
+                            start.timeLabel?.let { append(" · ").append(it) }
+                            if (lastDay != null && lastDay > start.day) {
+                                append(" – ").append(lastDay.format(dateLabel))
+                                end?.timeLabel?.let { append(" · ").append(it) }
+                            } else if (lastDay == start.day && start.timeLabel != end?.timeLabel) {
+                                end?.timeLabel?.let { append(" – ").append(it) }
+                            }
+                        })
+                    }
+                    editing.location?.takeIf { it.isNotBlank() }?.let { Text(it) }
+                    editing.description?.takeIf { it.isNotBlank() }?.let { Text(it) }
+                    if (editing.calendarId.isNotBlank()) {
+                        androidx.compose.material3.TextButton(
+                            enabled = !googleSaving,
+                            modifier = Modifier.testTag("calendar-detail-inbox"),
+                            onClick = {
+                                model.setEventInInbox(editing.calendarId, editing.uid, editing.recurrenceId, !editing.inInbox, request)
+                                openEvent = null
+                            },
+                        ) {
+                            Text(stringResource(if (editing.inInbox) R.string.calendar_event_frominbox else R.string.calendar_event_toinbox))
+                        }
+                    }
+                    if (editing.googleCanEdit) {
+                        if (googleFailed) Text(stringResource(R.string.calendar_google_failed), color = Femho.colors.dangerText)
+                        androidx.compose.material3.TextButton(
+                            enabled = !duplicate && !googleSaving,
+                            onClick = { editGoogleEvent = true },
+                        ) { Text(stringResource(R.string.calendar_google_edit)) }
+                        androidx.compose.material3.TextButton(
+                            enabled = !duplicate && !googleSaving,
+                            onClick = { deleteGoogleEvent = true },
+                        ) { Text(stringResource(R.string.nav_delete)) }
+                    }
                 }
             },
             confirmButton = {
-                androidx.compose.material3.TextButton(enabled = !googleSaving, onClick = { openGoogleEvent = null }) {
-                    Text(stringResource(R.string.nav_cancel))
+                androidx.compose.material3.TextButton(enabled = !googleSaving, onClick = { openEvent = null }) {
+                    Text(stringResource(R.string.nav_close))
                 }
             },
         )

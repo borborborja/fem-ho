@@ -13,6 +13,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import {
   eventDateOf,
+  projectFilter,
   getLocale,
   localDateOf,
   localDayBounds,
@@ -30,7 +31,6 @@ import { api, failureText } from '../app/api.js';
 import { v7 as uuidv7 } from 'uuid';
 import { useSession, useSessionData } from '../app/session.js';
 import { useAppearance } from '../app/theme.js';
-import { projectFilter } from '../app/project-filter.js';
 import { loadTaskPages } from '../app/task-pages.js';
 import { useToasts } from '../app/toasts.js';
 import { useApi } from '../app/useApi.js';

@@ -75,6 +75,23 @@ const task = await api('/api/v1/tasks', {
     checklists: [{ name: 'Release', items: [{ text: 'Check the workspace' }] }],
   },
 });
+const calendar = await api('/api/v1/calendars', {
+  method: 'POST',
+  token: first.token,
+  body: { scope_id: first.scope, name: 'Day planner', kind: 'events', origin: 'local' },
+});
+await api('/api/v1/events', {
+  method: 'POST',
+  token: first.token,
+  body: {
+    calendar_id: calendar.id,
+    summary: 'Calendar inspection',
+    description: 'Inspection details',
+    location: 'Workshop',
+    starts_at: `${today}T12:00:00Z`,
+    ends_at: `${today}T13:00:00Z`,
+  },
+});
 async function completedTasks(day, count, title) {
   let firstId;
   for (let index = 1; index <= count; index += 1) {

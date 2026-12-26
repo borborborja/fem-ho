@@ -92,7 +92,7 @@ class AndroidDailyFlowTest {
         tag("search-input").performTextReplacement("")
         compose.onAllNodes(hasTestTag("search-result-$task"), useUnmergedTree = true).assertCountEquals(0)
         tag("search-back").performClick()
-        verifyProjectFilter(task, scope)
+        verifyProjectFilter(task, scope, control, token)
         verifyOfflineSessionRestore(base, task)
 
         tag("view-calendar").performClick()
@@ -440,7 +440,30 @@ class AndroidDailyFlowTest {
         }
     }
 
-    private fun verifyProjectFilter(task: String, personalScope: String) {
+    private fun verifyCalendarEvent(control: String, scope: String, token: String) {
+        val title = "Calendar inspection"
+        val appointment = hasAnyAncestor(hasTestTag("calendar-day")) and hasText(title)
+        val convert = hasAnyAncestor(hasTestTag("inbox-rail")) and hasText("Make it a task")
+        waitForText("Make it a task")
+        compose.onNode(appointment).performScrollTo().performClick()
+        waitForText("Inspection details")
+        waitForText("Workshop")
+        waitForText("Remove from inbox")
+        tag("calendar-detail-inbox").performClick()
+        compose.waitUntil(15_000) { compose.onAllNodes(convert).fetchSemanticsNodes().isEmpty() }
+        compose.onNode(appointment).performScrollTo().performClick()
+        waitForText("Add to inbox")
+        tag("calendar-detail-inbox").performClick()
+        waitForText("Make it a task")
+        compose.onNode(convert).performScrollTo().performClick()
+        compose.waitUntil(15_000) { compose.onAllNodes(convert).fetchSemanticsNodes().isEmpty() }
+        val tasks = request(control, "/api/v1/tasks?scope_id=$scope", token = token).getJSONArray("data")
+        val created = (0 until tasks.length()).map(tasks::getJSONObject).single { it.getString("title") == title }
+        assertEquals(argument("today"), created.getString("due_date"))
+        assertEquals(argument("secondProjectId"), created.getString("project_id"))
+    }
+
+    private fun verifyProjectFilter(task: String, personalScope: String, control: String, token: String) {
         val first = "project-${argument("firstProjectId")}"
         val second = "project-${argument("secondProjectId")}"
         val team = "project-${argument("teamProjectId")}"
@@ -454,6 +477,15 @@ class AndroidDailyFlowTest {
         dismissProjectMenu()
         waitForText("Projects (1)")
         compose.onNodeWithTag("board-task-$task").assertDoesNotExist()
+
+        tag("view-calendar").performClick()
+        tag("calendar-mode-day").performClick()
+        tag("projects-toggle")
+        waitForText("Team calendar fixture task")
+        compose.onAllNodesWithText("Android fixture task").assertCountEquals(0)
+        verifyCalendarEvent(control, personalScope, token)
+        tag("calendar-mode-month").performClick()
+        tag("view-board").performClick()
 
         tag("projects-toggle").performClick()
         tag(first).performScrollTo().performClick()

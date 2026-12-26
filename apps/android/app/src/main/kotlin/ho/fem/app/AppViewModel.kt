@@ -36,6 +36,8 @@ import ho.fem.model.PomodoroSnapshot
 import ho.fem.model.PomodoroStatus
 import ho.fem.model.PomodoroTimer
 import ho.fem.model.Project
+import ho.fem.model.ProjectSelection
+import ho.fem.model.CalendarDate
 import ho.fem.model.QuickAddResult
 import ho.fem.model.Scope
 import ho.fem.model.ScopeSettings
@@ -1091,12 +1093,18 @@ class AppViewModel(private val container: Container) : ViewModel() {
      * nivells i la pren el servidor**, i endevinar-la aquí voldria dir una segona
      * implementació de la mateixa regla.
      */
-    fun setEventInInbox(event: InboxEvent, visible: Boolean?, request: CalendarRequest) {
+    fun setEventInInbox(
+        calendarId: String,
+        uid: String,
+        recurrenceId: String?,
+        visible: Boolean,
+        request: CalendarRequest,
+    ) {
         val sessionAccount = activeAccount ?: return
         sessionScope.launch {
             val api = container.api(sessionAccount)
             val result = runCatching {
-                api.setEventInInbox(event.calendarId, event.uid, event.recurrenceId, visible)
+                api.setEventInInbox(calendarId, uid, recurrenceId, visible)
             }
             ensureActive()
             if (_calendar.value.request != request) return@launch
@@ -1114,6 +1122,7 @@ class AppViewModel(private val container: Container) : ViewModel() {
      */
     fun eventToTask(event: InboxEvent, request: CalendarRequest) {
         val sessionAccount = activeAccount ?: return
+        val projectId = currentProject(event.scopeId)
         sessionScope.launch {
             val api = container.api(sessionAccount)
             val result = runCatching {
@@ -1121,7 +1130,8 @@ class AppViewModel(private val container: Container) : ViewModel() {
                     id = java.util.UUID.randomUUID().toString(),
                     scopeId = event.scopeId,
                     title = event.summary,
-                    projectId = null,
+                    projectId = projectId,
+                    dueDate = CalendarDate.event(event.startsAt, event.allDay, ZoneId.of(request.timezone))?.day?.toString(),
                     assigneeIds = emptyList(),
                     sourceEvent = Triple(event.calendarId, event.uid, event.recurrenceId),
                 )
@@ -2701,11 +2711,15 @@ class AppViewModel(private val container: Container) : ViewModel() {
         }
     }
 
+    private fun currentProject(scopeId: String): String? =
+        ProjectSelection(_projects.value, _activeProjects.value).defaultFor(scopeId)
+
     fun create(result: QuickAddResult, status: TaskStatus, onPersisted: (Boolean) -> Unit) {
         val sessionAccount = activeAccount ?: return onPersisted(false)
         val scopeId = result.scopeId ?: return onPersisted(false)
         if (status in _quickAddSaving.value) return onPersisted(false)
         val submitted = _quickAddTexts.value[status].orEmpty()
+        val projectId = result.projectId ?: currentProject(scopeId)
         _quickAddSaving.value += status
         sessionScope.launch {
             try {
@@ -2713,7 +2727,7 @@ class AppViewModel(private val container: Container) : ViewModel() {
                     createTask(
                         scopeId,
                         result.title,
-                        result.projectId,
+                        projectId,
                         status,
                         assigneeIds = result.assigneeIds,
                         aiMode = result.aiMode,

@@ -1,8 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { t } from '@fem-ho/contracts';
+import { t, projectFilter } from '@fem-ho/contracts';
 import { v7 as uuidv7 } from 'uuid';
 import { api, failureText } from '../app/api.js';
-import { projectFilter } from '../app/project-filter.js';
 import { nounKey, projectNoun } from '../app/project-noun.js';
 import { useSessionData } from '../app/session.js';
 import { loadTaskPages } from '../app/task-pages.js';

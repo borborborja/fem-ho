@@ -17,6 +17,7 @@ import {
   comparePositions,
   createDoneDayFilter,
   eventDateOf,
+  projectFilter,
   generatePosition,
   isCurrentCalendarSuggestion,
   localDateOf,
@@ -30,7 +31,6 @@ import { useToasts } from '../app/toasts.js';
 import { Chips } from '../app/Chips.js';
 import { useRouter } from '../app/router.js';
 import { useSessionData, useSession } from '../app/session.js';
-import { projectFilter } from '../app/project-filter.js';
 import { useApi } from '../app/useApi.js';
 import type { Board, CalendarTaskSuggestion, Inbox, Task } from '../app/types.js';
 import { KanbanBoard, type BoardTask } from '../board/KanbanBoard.js';
