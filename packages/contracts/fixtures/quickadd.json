@@ -32,6 +32,14 @@
           {
             "id": "proj-client-salt",
             "name": "Client Salt"
+          },
+          {
+            "id": "proj-collegi",
+            "name": "Col·legi"
+          },
+          {
+            "id": "proj-festa",
+            "name": "L'escenari"
           }
         ]
       },
@@ -53,6 +61,10 @@
       {
         "id": "user-anna-maria",
         "name": "Anna Maria"
+      },
+      {
+        "id": "user-ian",
+        "name": "ian"
       }
     ],
     "activeScopeIds": ["scope-personal", "scope-feina", "scope-familia"],
@@ -66,6 +78,11 @@
         "id": "type-reunio",
         "name": "Reunió",
         "scopeId": "scope-feina"
+      },
+      {
+        "id": "type-reunio-familia",
+        "name": "Reunió",
+        "scopeId": "scope-familia"
       }
     ]
   },
@@ -328,6 +345,81 @@
         "taskTypeId": null,
         "error": null
       }
+    },
+    {
+      "name": "La ela geminada no deixa cap lletra al títol",
+      "input": "#Feina/Col·legi Recollir els llibres",
+      "expect": {
+        "title": "Recollir els llibres",
+        "projectId": "proj-collegi"
+      }
+    },
+    {
+      "name": "Un apòstrof tipogràfic equival al recte",
+      "input": "#Feina/L’escenari Preparar la prova",
+      "expect": {
+        "title": "Preparar la prova",
+        "projectId": "proj-festa"
+      }
+    },
+    {
+      "name": "Un accent separat no talla el nom",
+      "input": "#Família Comprar oli",
+      "expect": {
+        "title": "Comprar oli",
+        "scopeId": "scope-familia"
+      }
+    },
+    {
+      "name": "La tipologia és de la família encara que hi hagi el mateix nom a la feina",
+      "input": "$Reunió Visitar la família #Família",
+      "expect": {
+        "title": "Visitar la família",
+        "taskTypeId": "type-reunio-familia",
+        "scopeId": "scope-familia"
+      }
+    },
+    {
+      "name": "Una tipologia d’un altre àmbit es queda al títol",
+      "input": "#Personal Preparar $Contingut",
+      "expect": {
+        "title": "Preparar $Contingut",
+        "taskTypeId": null
+      }
+    },
+    {
+      "name": "En canviar d’àmbit no queda el projecte de l’anterior",
+      "input": "#Feina/Client Salt Trucar #Personal",
+      "expect": {
+        "title": "Trucar",
+        "scopeId": "scope-personal",
+        "projectId": null
+      }
+    },
+    {
+      "name": "Una paraula enganxada al sigil no delega cap tasca",
+      "input": "#Personal Revisar !iara",
+      "expect": {
+        "title": "Revisar !iara",
+        "aiMode": "manual"
+      }
+    },
+    {
+      "name": "Un mode desconegut no delega cap tasca",
+      "input": "#Feina Revisar !ia:manual",
+      "expect": {
+        "title": "Revisar !ia:manual",
+        "aiMode": "manual"
+      }
+    },
+    {
+      "name": "Un enllaç i una adreça es conserven sencers",
+      "input": "#Personal Enviar a info@Alba https://exemple.cat/#Feina",
+      "expect": {
+        "title": "Enviar a info@Alba https://exemple.cat/#Feina",
+        "scopeId": "scope-personal",
+        "assigneeIds": []
+      }
     }
   ],
   "singleActiveScope": {
@@ -381,5 +473,27 @@
         }
       }
     ]
-  }
+  },
+  "revert": [
+    {
+      "input": "#Feina/Client Salt Enviar proposta",
+      "token": "proj-client-salt",
+      "plain": "#Feina Client Salt Enviar proposta"
+    },
+    {
+      "input": "Avisar @ian",
+      "token": "user-ian",
+      "plain": "Avisar ian"
+    },
+    {
+      "input": "Avisar !ia:ajuda",
+      "token": "assisted",
+      "plain": "Avisar ia:ajuda"
+    },
+    {
+      "input": "#Client Salt Enviar",
+      "token": "proj-client-salt",
+      "plain": "Client Salt Enviar"
+    }
+  ]
 }

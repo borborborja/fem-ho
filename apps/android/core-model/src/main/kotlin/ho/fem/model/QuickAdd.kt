@@ -142,10 +142,18 @@ private fun matchLongest(text: String, from: Int, candidates: List<Pair<String, 
             best = Match(id, name, folded.length)
         }
     }
-    return best
+    val match = best ?: return null
+    // El punt volat i els accents descompostos desapareixen en normalitzar.
+    // El xip s'ha de tallar al límit del nom en el text original.
+    var end = from + match.length
+    while (end < text.length) {
+        if ((text[end] == ' ' || text[end] == '/') && fold(text.substring(from, end)).length >= match.length) break
+        end++
+    }
+    return match.copy(length = end - from)
 }
 
-private val AI_SIGIL = Regex("^!ia(?::(\\p{L}+))?")
+private val AI_SIGIL = Regex("^!ia(?::(\\p{L}+))?(?=\\s|$)")
 
 /**
  * Analitza una línia d'afegida ràpida.
@@ -154,6 +162,19 @@ private val AI_SIGIL = Regex("^!ia(?::(\\p{L}+))?")
  * pugui ensenyar el missatge *i conservar el que l'usuari ha escrit*.
  */
 fun parseQuickAdd(text: String, context: QuickAddContext): QuickAddResult {
+    // El mateix nom de tipologia pot existir a més d'un àmbit, i l'àmbit pot anar al final.
+    if ('$' in text && context.taskTypes.isNotEmpty()) {
+        val scope = if ('#' in text) {
+            parseLine(text, context.copy(taskTypes = emptyList())).scopeId
+        } else context.activeScopeIds.singleOrNull()
+        if (scope != null) {
+            return parseLine(text, context.copy(taskTypes = context.taskTypes.filter { it.scopeId == scope }))
+        }
+    }
+    return parseLine(text, context)
+}
+
+private fun parseLine(text: String, context: QuickAddContext): QuickAddResult {
     val tokens = mutableListOf<QuickAddToken>()
     val titleParts = mutableListOf<String>()
 
@@ -177,6 +198,11 @@ fun parseQuickAdd(text: String, context: QuickAddContext): QuickAddResult {
 
     while (i < text.length) {
         val char = text[i]
+        // Una adreça o un enllaç no són instruccions.
+        if (i > 0 && !text[i - 1].isWhitespace()) {
+            i++
+            continue
+        }
 
         if (char == '#') {
             /**
@@ -231,6 +257,7 @@ fun parseQuickAdd(text: String, context: QuickAddContext): QuickAddResult {
                         label = scope.name,
                     ),
                 )
+                if (scopeId != scope.id) projectId = null
                 scopeId = scope.id
 
                 // `#Àmbit/Projecte` encamina també al projecte.
@@ -314,10 +341,14 @@ fun parseQuickAdd(text: String, context: QuickAddContext): QuickAddResult {
             // `!ia` i `!ia:delegada` (docs/09 §2). Sense el sigil, tota tasca neix manual.
             val match = AI_SIGIL.find(text.substring(i))
             if (match != null) {
-                flushPlain(i)
                 val end = i + match.value.length
                 val word = match.groupValues[1].takeIf { it.isNotEmpty() }?.let { fold(it) }
-                val mode = if (word == null) AiMode.DELEGATED else AI_MODE_WORDS[word] ?: AiMode.DELEGATED
+                val mode = if (word == null) AiMode.DELEGATED else AI_MODE_WORDS[word]
+                if (mode == null) {
+                    i = end
+                    continue
+                }
+                flushPlain(i)
                 tokens.add(
                     QuickAddToken(
                         kind = TokenKind.AI_MODE,
@@ -375,16 +406,9 @@ fun parseQuickAdd(text: String, context: QuickAddContext): QuickAddResult {
  * i pot corregir-ho, en comptes de quedar-se amb un forat.
  */
 fun revertToken(text: String, token: QuickAddToken): String {
-    val plain =
-        when (token.kind) {
-            TokenKind.SCOPE, TokenKind.PERSON -> token.raw.removePrefix("#").removePrefix("@")
-            TokenKind.PROJECT -> token.raw.removePrefix("/")
-            TokenKind.TASK_TYPE -> token.raw.removePrefix("$")
-            TokenKind.AI_MODE -> ""
-        }
-    return (text.substring(0, token.start) + plain + text.substring(token.end))
-        .replace(Regex("\\s+"), " ")
-        .trim()
+    // La barra de «#Feina/Client» també separava dos noms.
+    val plain = (if (token.raw.startsWith("/")) " " else "") + token.raw.drop(1)
+    return text.substring(0, token.start) + plain + text.substring(token.end)
 }
 
 /** Una opció de l'autocompletat de l'afegida ràpida. */
@@ -410,6 +434,7 @@ private val SIGIL_TAIL = Regex("([#@$])([^#@$]*)$")
  */
 fun openSigil(text: String): OpenSigil? {
     val match = SIGIL_TAIL.find(text) ?: return null
+    if (match.range.first > 0 && !text[match.range.first - 1].isWhitespace()) return null
     return OpenSigil(
         sigil = match.groupValues[1][0],
         query = match.groupValues[2],
@@ -431,7 +456,7 @@ fun quickAddSuggestions(
     // Si el sigil ja està resolt del tot —el text acaba amb un token— no cal suggerir.
     // Sense això, escriure `#Feina Enviar proposta @Alba` i prémer Enter autocompletaria
     // en comptes de crear la tasca (el mateix bug que va tenir la web, QuickAdd.tsx:87).
-    if (tokens.any { it.end == text.length }) return emptyList()
+    if (tokens.any { it.start >= open.start && text.substring(it.end).isBlank() }) return emptyList()
 
     val query = fold(open.query.trim())
     val matches = { label: String -> query.isEmpty() || fold(label).contains(query) }
@@ -454,9 +479,14 @@ fun quickAddSuggestions(
         '@' -> context.people
             .map { QuickAddSuggestion(it.id, it.name, "@${it.name} ") }
             .filter { matches(it.label) }
-        '$' -> context.taskTypes
-            .map { QuickAddSuggestion(it.id, it.name, "\$${it.name} ") }
-            .filter { matches(it.label) }
+        '$' -> {
+            val scope = tokens.lastOrNull { it.kind == TokenKind.SCOPE }?.id ?: context.activeScopeIds.singleOrNull()
+            context.taskTypes
+                .filter { scope == null || it.scopeId == scope }
+                .map { QuickAddSuggestion(it.id, it.name, "\$${it.name} ") }
+                .filter { matches(it.label) }
+                .distinctBy { fold(it.label) }
+        }
         else -> emptyList()
     }
 }

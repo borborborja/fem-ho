@@ -60,6 +60,13 @@ describe('AQUESTA és la de docs/13: el xip es pot tornar a text pla', () => {
     expect(parseQuickAdd(desfet, context).scopeId).toBeNull();
   });
 
+  it.each(fixtures.revert)('torna a text pla $input', ({ input, token, plain }) => {
+    const { tokens } = parseQuickAdd(input, { ...context, activeScopeIds: ['scope-feina'] });
+    const chip = tokens.find((item) => item.id === token);
+    expect(chip).toBeDefined();
+    expect(revertToken(input, chip!)).toBe(plain);
+  });
+
   it('desfer un xip de persona també', () => {
     const text = '#Feina Reunió @Alba';
     const { tokens } = parseQuickAdd(text, context);

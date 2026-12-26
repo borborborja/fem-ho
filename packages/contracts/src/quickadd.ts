@@ -87,7 +87,7 @@ function fold(value: string): string {
     .replace(/[̀-ͯ]/g, '')
     .replace(/l·l/g, 'll')
     .replace(/·/g, '')
-    .replace(/[''']/g, "'");
+    .replace(/[‘’]/g, "'");
 }
 
 /** Els modes d'IA que s'accepten al sigil `!ia`, en català i en canònic. */
@@ -126,7 +126,19 @@ function matchLongest(
       best = { id: candidate.id, name: candidate.name, length: folded.length };
     }
   }
-  return best;
+  if (best === null) return null;
+  // Els índexs del xip són del text original. Plegar «l·l» i els accents
+  // descompostos n'escurça el nom i abans en deixava el final dins del títol.
+  let end = from + best.length;
+  while (end < text.length) {
+    if (
+      (text[end] === ' ' || text[end] === '/') &&
+      fold(text.slice(from, end)).length >= best.length
+    )
+      break;
+    end++;
+  }
+  return { ...best, length: end - from };
 }
 
 /**
@@ -136,6 +148,25 @@ function matchLongest(
  * ensenyar el missatge **i conservar el que l'usuari ha escrit**.
  */
 export function parseQuickAdd(text: string, context: QuickAddContext): QuickAddResult {
+  // Hi pot haver dues tipologies homònimes i l'àmbit pot anar al final de la línia.
+  // Resolem primer la destinació, sense interpretar els dòlars com a tipologia.
+  if (text.includes('$') && context.taskTypes?.length) {
+    const scope = text.includes('#')
+      ? parseLine(text, { ...context, taskTypes: [] }).scopeId
+      : context.activeScopeIds.length === 1
+        ? context.activeScopeIds[0]
+        : null;
+    if (scope != null) {
+      return parseLine(text, {
+        ...context,
+        taskTypes: context.taskTypes.filter((item) => item.scopeId === scope),
+      });
+    }
+  }
+  return parseLine(text, context);
+}
+
+function parseLine(text: string, context: QuickAddContext): QuickAddResult {
   const tokens: QuickAddToken[] = [];
   const titleParts: string[] = [];
 
@@ -155,6 +186,11 @@ export function parseQuickAdd(text: string, context: QuickAddContext): QuickAddR
 
   while (i < text.length) {
     const char = text[i];
+    // Un fragment d'una URL o el domini d'un correu no són instruccions.
+    if (i > 0 && !/\s/.test(text.charAt(i - 1))) {
+      i++;
+      continue;
+    }
 
     if (char === '#') {
       /**
@@ -209,6 +245,7 @@ export function parseQuickAdd(text: string, context: QuickAddContext): QuickAddR
           id: scope.id,
           label: scope.name,
         });
+        if (scopeId !== scope.id) projectId = null;
         scopeId = scope.id;
 
         // `#Àmbit/Projecte` encamina també al projecte.
@@ -284,12 +321,17 @@ export function parseQuickAdd(text: string, context: QuickAddContext): QuickAddR
 
     if (char === '!') {
       // `!ia` i `!ia:delegada` (docs/09 §2). Sense el sigil, tota tasca neix `manual`.
-      const match = /^!ia(?::([\p{L}]+))?/u.exec(text.slice(i));
+      const match = /^!ia(?::([\p{L}]+))?(?=\s|$)/u.exec(text.slice(i));
       if (match !== null) {
-        flushPlain(i);
         const end = i + match[0].length;
         const word = match[1] === undefined ? undefined : fold(match[1]);
-        const mode = word === undefined ? 'delegated' : (AI_MODE_WORDS[word] ?? 'delegated');
+        const mode = word === undefined ? 'delegated' : AI_MODE_WORDS[word];
+        // Només una ordre reconeguda pot delegar feina. Un error d'escriptura queda al títol.
+        if (mode !== 'assisted' && mode !== 'delegated') {
+          i = end;
+          continue;
+        }
+        flushPlain(i);
         tokens.push({
           kind: 'aiMode',
           raw: text.slice(i, end),
@@ -334,6 +376,8 @@ export function parseQuickAdd(text: string, context: QuickAddContext): QuickAddR
  * corregir-ho, en comptes de quedar-se amb un forat.
  */
 export function revertToken(text: string, token: QuickAddToken): string {
-  const plain = token.raw.replace(/^[#@!$]/, '').replace(/^ia:?/, '');
+  // El projecte llarg comparteix caràcter de separació amb l'àmbit.
+  // Si suprimim només la barra de «#Feina/Client» també trenquem «#Feina».
+  const plain = (token.raw.startsWith('/') ? ' ' : '') + token.raw.slice(1);
   return text.slice(0, token.start) + plain + text.slice(token.end);
 }
