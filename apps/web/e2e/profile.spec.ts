@@ -12,6 +12,11 @@ test('el nom es pot recuperar si falla el desament i el canvi de contrasenya man
     password: 'la-contrasenya-de-prova',
   };
   await enterAsNew(page, account);
+  const adminRequests: string[] = [];
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith('/api/v1/admin/')) adminRequests.push(path);
+  });
   await page.goto('/settings');
   await page.getByTestId('settings-tab-profile').click();
 
@@ -70,5 +75,6 @@ test('el nom es pot recuperar si falla el desament i el canvi de contrasenya man
   await page.reload();
   await expect(name).toHaveValue('Nora Ferrer');
   await expect(toggle).not.toBeChecked();
+  expect(adminRequests).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });
