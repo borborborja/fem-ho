@@ -284,6 +284,7 @@
     <string name="error_invalid_permission">El permiso tiene que ser mirar, marcar o comentar. No existe el de edición.</string>
     <string name="error_invalid_report_filter">Revisa las fechas, los proyectos y el tamaño de página del informe.</string>
     <string name="error_invalid_session">Revisa los datos del bloque de dedicación.</string>
+    <string name="error_invalid_share_views">Escribe un número entero de visitas mayor que cero.</string>
     <string name="error_invalid_subscription">A esta suscripción le faltan datos.</string>
     <string name="error_invalid_task_ai_input">Revisa los datos de Tareas con IA.</string>
     <string name="error_invalid_timezone">«{value}» no es ninguna zona horaria. Usa un nombre como Europe/Madrid.</string>
@@ -1040,7 +1041,6 @@
     <string name="share_enterpassword">Este enlace pide una contraseña</string>
     <string name="share_expired">Este enlace ya no es válido.</string>
     <string name="share_expiresat">Caduca el</string>
-    <string name="share_invalidviews">Escribe un número entero de visitas mayor que cero.</string>
     <string name="share_lastaccess">Último acceso</string>
     <string name="share_maxviews">Visitas máximas</string>
     <string name="share_oncewarning">Copia el enlace ahora. Al cerrar esta ventana ya no podrás recuperarlo.</string>

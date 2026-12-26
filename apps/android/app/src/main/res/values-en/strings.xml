@@ -284,6 +284,7 @@
     <string name="error_invalid_permission">The permission has to be view, check or comment. There is no edit one.</string>
     <string name="error_invalid_report_filter">Check the report dates, projects and page size.</string>
     <string name="error_invalid_session">Check the work session details.</string>
+    <string name="error_invalid_share_views">Enter a whole number of visits greater than zero.</string>
     <string name="error_invalid_subscription">This subscription is missing data.</string>
     <string name="error_invalid_task_ai_input">Check the AI task settings.</string>
     <string name="error_invalid_timezone">“{value}” is not a time zone. Use a name like Europe/Madrid.</string>
@@ -1040,7 +1041,6 @@
     <string name="share_enterpassword">This link asks for a password</string>
     <string name="share_expired">This link is no longer valid.</string>
     <string name="share_expiresat">Expires on</string>
-    <string name="share_invalidviews">Enter a whole number of visits greater than zero.</string>
     <string name="share_lastaccess">Last visit</string>
     <string name="share_maxviews">Maximum visits</string>
     <string name="share_oncewarning">Copy the link now. You won’t be able to retrieve it after closing this window.</string>

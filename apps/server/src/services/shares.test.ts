@@ -26,6 +26,7 @@ import {
   generateShareToken,
   guestLabel,
   guestPrincipal,
+  listShares,
   openShare,
   revokeShare,
   tokenHmac,
@@ -91,6 +92,27 @@ afterAll(async () => {
 beforeEach(async () => {
   await sql`DELETE FROM share_accesses`.execute(conn.db);
   await sql`DELETE FROM shares`.execute(conn.db);
+});
+
+it('només les sessions amb visibilitat de la tasca reben el nom de la destinació', async () => {
+  await nouEnllac();
+  const [visible] = await listShares(conn.db, principal);
+  expect(visible).toHaveProperty('target_title', 'Fer la maleta');
+  for (const restricted of [
+    { ...principal, credentialType: 'pat' as const },
+    { ...principal, scopeIds: new Set<string>() },
+    { ...principal, capabilities: new Set(['shares:read'] as const) },
+  ]) {
+    const [item] = await listShares(conn.db, restricted);
+    expect(item).not.toHaveProperty('target_title');
+  }
+  await sql`UPDATE tasks SET deleted_at = ${NOW} WHERE id = ${taskId}`.execute(conn.db);
+  try {
+    const [gone] = await listShares(conn.db, principal);
+    expect(gone).not.toHaveProperty('target_title');
+  } finally {
+    await sql`UPDATE tasks SET deleted_at = NULL WHERE id = ${taskId}`.execute(conn.db);
+  }
 });
 
 describe('com es guarda', () => {

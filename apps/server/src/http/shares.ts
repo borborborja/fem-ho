@@ -8,6 +8,7 @@
  *   capçaleres i de registre.
  */
 
+import { isShareViewLimit } from '@fem-ho/contracts';
 import { createHash } from 'node:crypto';
 import { sql } from 'kysely';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -53,6 +54,18 @@ const PUBLIC_HEADERS = {
  */
 export function anonymiseToken(token: string): string {
   return createHash('sha256').update(token).digest('hex').slice(0, 8);
+}
+
+// Un valor mal escrit no equival a treure el límit d'un enllaç.
+function viewLimit(value: unknown): number | null {
+  if (value == null) return null;
+  if (isShareViewLimit(value)) return value;
+  throw new PolicyError(
+    'invalid-share-views',
+    'Invalid visit limit',
+    422,
+    'Use a positive integer for max_views.',
+  );
 }
 
 async function handle<T>(
@@ -108,8 +121,7 @@ export function registerShareRoutes(app: FastifyInstance, secret: SecretProvider
               : undefined,
           expires_at:
             'expires_at' in input ? ((input.expires_at as string | null) ?? null) : undefined,
-          max_views:
-            'max_views' in input ? ((input.max_views as number | null) ?? null) : undefined,
+          max_views: 'max_views' in input ? viewLimit(input.max_views) : undefined,
           require_name: typeof input.require_name === 'boolean' ? input.require_name : undefined,
           password: 'password' in input ? ((input.password as string | null) ?? null) : undefined,
         }),
@@ -143,7 +155,7 @@ export function registerShareRoutes(app: FastifyInstance, secret: SecretProvider
               password: typeof body.password === 'string' ? body.password : undefined,
               require_name: body.require_name === true,
               expires_at: typeof body.expires_at === 'string' ? body.expires_at : null,
-              max_views: typeof body.max_views === 'number' ? body.max_views : null,
+              max_views: viewLimit(body.max_views),
             },
             secret(),
           ),

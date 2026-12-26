@@ -864,7 +864,7 @@
   "share.expired": "This link is no longer valid.",
   "share.expiresAt": "Expires on",
   "share.lastAccess": "Last visit",
-  "share.invalidViews": "Enter a whole number of visits greater than zero.",
+  "error.invalid-share-views": "Enter a whole number of visits greater than zero.",
   "share.pastDate": "Choose today or a later date.",
   "share.maxViews": "Maximum visits",
   "share.onceWarning": "Copy the link now. You won’t be able to retrieve it after closing this window.",

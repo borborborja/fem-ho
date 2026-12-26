@@ -391,6 +391,44 @@ describe.each(MOTORS)('motor $engine', (motor) => {
       expect(opened.json()).toMatchObject({ task: { id: taskId, title, ai_instructions: null } });
     });
 
+    it('els enllaços diferencien la tasca i la llista sense retornar cap URL de convidat', async () => {
+      const taskId = await novaTasca('Preparar el viatge');
+      const list = await api('POST', `/api/v1/tasks/${taskId}/checklists`, { name: 'Equipatge' });
+      const checklistId = list.json<{ id: string }>().id;
+      const link = await api('POST', '/api/v1/shares', { task_id: taskId });
+      const other = await api('POST', '/api/v1/shares', { checklist_id: checklistId });
+      const response = await api('GET', '/api/v1/shares');
+      const data = response.json<{ data: unknown[] }>().data;
+      expect(data).toContainEqual(
+        expect.objectContaining({ task_id: taskId, target_title: 'Preparar el viatge' }),
+      );
+      expect(data).toContainEqual(
+        expect.objectContaining({ checklist_id: checklistId, target_title: 'Equipatge' }),
+      );
+      for (const created of [link, other])
+        expect(response.body).not.toContain(created.json<{ url: string }>().url);
+    });
+
+    it('un límit de visites invàlid no crea ni modifica cap enllaç', async () => {
+      const taskId = await novaTasca('Amb límit');
+      const created = await api('POST', '/api/v1/shares', { task_id: taskId, max_views: 3 });
+      const { id } = created.json<{ share: { id: string } }>().share;
+      for (const invalid of ['moltes', 0, -2, 1.5, 2147483648]) {
+        expect(
+          (await api('POST', '/api/v1/shares', { task_id: taskId, max_views: invalid })).statusCode,
+        ).toBe(422);
+        expect(
+          (await api('PATCH', `/api/v1/shares/${id}`, { max_views: invalid })).statusCode,
+        ).toBe(422);
+      }
+      const links = (await api('GET', '/api/v1/shares')).json<{
+        data: { task_id: string; max_views: number }[];
+      }>();
+      expect(
+        links.data.filter((item) => item.task_id === taskId).map((item) => item.max_views),
+      ).toEqual([3]);
+    });
+
     it('un enllaç que demana nom es crea sense petar', async () => {
       const taskId = await novaTasca('Per compartir');
       const res = await api('POST', '/api/v1/shares', {

@@ -284,6 +284,7 @@
     <string name="error_invalid_permission">El permís ha de ser mirar, marcar o comentar. No existeix el d\'edició.</string>
     <string name="error_invalid_report_filter">Revisa les dates, els projectes i la mida de pàgina de l’informe.</string>
     <string name="error_invalid_session">Revisa les dades del bloc de dedicació.</string>
+    <string name="error_invalid_share_views">Escriu un nombre enter de visites més gran que zero.</string>
     <string name="error_invalid_subscription">A aquesta subscripció li falten dades.</string>
     <string name="error_invalid_task_ai_input">Revisa les dades de Tasques amb IA.</string>
     <string name="error_invalid_timezone">«{value}» no és cap fus horari. Fes servir un nom com Europe/Madrid.</string>
@@ -1040,7 +1041,6 @@
     <string name="share_enterpassword">Aquest enllaç demana una contrasenya</string>
     <string name="share_expired">Aquest enllaç ja no és vàlid.</string>
     <string name="share_expiresat">Caduca el</string>
-    <string name="share_invalidviews">Escriu un nombre enter de visites més gran que zero.</string>
     <string name="share_lastaccess">Últim accés</string>
     <string name="share_maxviews">Visites màximes</string>
     <string name="share_oncewarning">Copia l’enllaç ara. Quan tanquis aquesta finestra ja no es podrà recuperar.</string>

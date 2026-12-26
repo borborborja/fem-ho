@@ -872,7 +872,7 @@
   "share.expired": "Aquest enllaç ja no és vàlid.",
   "share.expiresAt": "Caduca el",
   "share.lastAccess": "Últim accés",
-  "share.invalidViews": "Escriu un nombre enter de visites més gran que zero.",
+  "error.invalid-share-views": "Escriu un nombre enter de visites més gran que zero.",
   "share.pastDate": "Tria avui o una data futura.",
   "share.maxViews": "Visites màximes",
   "share.onceWarning": "Copia l’enllaç ara. Quan tanquis aquesta finestra ja no es podrà recuperar.",

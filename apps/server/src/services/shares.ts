@@ -17,6 +17,8 @@
 
 import { randomBytes } from 'node:crypto';
 import { sql } from 'kysely';
+import { MIN_SHARE_PASSWORD_LENGTH } from '@fem-ho/contracts';
+import { visibleScopesPredicate } from '../policy/scope-visibility.js';
 import { v7 as uuidv7 } from 'uuid';
 import { dbBool } from '../db/bool.js';
 import type { AuditContext } from '../audit/audited-transaction.js';
@@ -45,7 +47,7 @@ export const MAX_PASSWORD_ATTEMPTS = 5;
  * creixent**: amb això, provar-les totes no és una opció encara que siguin sis
  * caràcters. Una contrasenya d'usuari no té aquesta xarxa i per això n'hi cal més.
  */
-export const MIN_SHARE_PASSWORD_LENGTH = 6;
+export { MIN_SHARE_PASSWORD_LENGTH };
 const LOCK_BASE_MS = 60_000;
 const LOCK_MAX_MS = 60 * 60_000;
 
@@ -55,6 +57,7 @@ export { tokenHmac };
 
 export interface Share {
   id: string;
+  target_title?: string;
   /** Qui el va crear. És en nom de qui llegeix el convidat. */
   created_by: string;
   task_id: string | null;
@@ -243,15 +246,34 @@ async function targetScope(db: MigrationDb, input: CreateShareInput): Promise<st
 export async function listShares(db: MigrationDb, principal: Principal): Promise<Share[]> {
   if (!hasCapability(principal, 'shares:read')) throw missingCapability('shares:read');
 
-  const found = await sql<ShareRow>`
+  // Un enllaç antic ha de poder-se revocar encara que se n'hagi perdut l'accés.
+  // El títol, en canvi, només és per a la sessió que encara pot llegir el contingut.
+  const session =
+    principal.kind === 'user' &&
+    (principal.credentialType === undefined || principal.credentialType === 'session') &&
+    principal.scopeIds === null;
+  const visible = sql`t.deleted_at IS NULL AND s.deleted_at IS NULL AND ${visibleScopesPredicate(principal.userId)}`;
+  const task =
+    session && hasCapability(principal, 'tasks:read')
+      ? sql`(SELECT t.title FROM tasks t JOIN scopes s ON s.id = t.scope_id WHERE t.id = link.task_id AND ${visible})`
+      : sql`NULL`;
+  const list =
+    session && hasCapability(principal, 'checklists:read')
+      ? sql`(SELECT c.name FROM checklists c JOIN tasks t ON t.id = c.task_id
+      JOIN scopes s ON s.id = t.scope_id WHERE c.id = link.checklist_id AND c.deleted_at IS NULL AND ${visible})`
+      : sql`NULL`;
+  const found = await sql<ShareRow & { target_title: string | null }>`
     SELECT id, created_by, task_id, checklist_id, permission, require_name, password_hash,
            expires_at, max_views, view_count, failed_attempts, locked_until, created_at,
-           revoked_at, secret_version
-    FROM shares WHERE created_by = ${principal.userId}
-    ORDER BY created_at DESC
+           revoked_at, secret_version, COALESCE(${task}, ${list}) AS target_title
+    FROM shares link WHERE created_by = ${principal.userId}
+    ORDER BY created_at DESC, id DESC
   `.execute(db);
 
-  return found.rows.map(toShare);
+  return found.rows.map((row) => ({
+    ...toShare(row),
+    ...(row.target_title === null ? {} : { target_title: row.target_title }),
+  }));
 }
 
 export async function revokeShare(
