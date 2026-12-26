@@ -596,6 +596,10 @@ private fun InviteScreen(model: AppViewModel, token: String, onDone: () -> Unit)
                     value = password,
                     onValueChange = { password = it },
                     label = { Text(stringResource(R.string.invite_password)) },
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Password,
+                    ),
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("invite-password"),
                 )
@@ -603,6 +607,10 @@ private fun InviteScreen(model: AppViewModel, token: String, onDone: () -> Unit)
                     value = repeat,
                     onValueChange = { repeat = it },
                     label = { Text(stringResource(R.string.invite_repeat)) },
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Password,
+                    ),
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("invite-repeat"),
                 )
@@ -916,6 +924,9 @@ private fun RegisterScreen(model: AppViewModel, instanceName: String, onBack: ()
             singleLine = true,
             visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
             label = { Text(stringResource(R.string.login_password)) },
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                keyboardType = androidx.compose.ui.text.input.KeyboardType.Password,
+            ),
             modifier = Modifier.fillMaxWidth().testTag("register-password"),
         )
 
@@ -2663,6 +2674,9 @@ private fun SettingsHost(model: AppViewModel, serverUrl: String, onBack: () -> U
             currentPassword = stringResource(R.string.settings_currentpassword),
             newPassword = stringResource(R.string.settings_newpassword),
             passwordChanged = stringResource(R.string.settings_passwordchanged),
+            passwordTooShort = stringResource(R.string.error_password_too_short),
+            wrongPassword = stringResource(R.string.error_wrong_password),
+            profileSaved = stringResource(R.string.settings_profilesaved),
             navSave = stringResource(R.string.nav_save),
             // MCP i API
             tokensOnceWarning = stringResource(R.string.tokens_oncewarning),

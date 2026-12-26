@@ -751,6 +751,7 @@
   "settings.overtimeVisible": "Mostrar las horas fuera de horario como extra",
   "settings.passwordChanged": "Contraseña cambiada. Se han cerrado las otras sesiones.",
   "settings.profileEmail": "Correo",
+  "settings.profileSaved": "Nombre guardado",
   "settings.profileName": "Nombre",
   "settings.projectDeleteConfirm": "¿Quieres borrar «{name}»? Las tareas se conservarán sin proyecto.",
   "settings.projectDeleteConfirm.client": "¿Quieres borrar «{name}»? Las tareas se conservarán sin cliente.",

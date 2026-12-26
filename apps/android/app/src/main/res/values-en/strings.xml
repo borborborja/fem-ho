@@ -927,6 +927,7 @@
     <string name="settings_passwordchanged">Password changed. The other sessions were closed.</string>
     <string name="settings_profileemail">Email</string>
     <string name="settings_profilename">Name</string>
+    <string name="settings_profilesaved">Name saved</string>
     <string name="settings_projectdelete">Delete the project</string>
     <string name="settings_projectdelete_client">Delete client</string>
     <string name="settings_projectdeleteconfirm">Delete “{name}”? Its tasks will be kept without a project.</string>

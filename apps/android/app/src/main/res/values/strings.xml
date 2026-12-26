@@ -927,6 +927,7 @@
     <string name="settings_passwordchanged">Contrasenya canviada. S\'han tancat les altres sessions.</string>
     <string name="settings_profileemail">Correu</string>
     <string name="settings_profilename">Nom</string>
+    <string name="settings_profilesaved">Nom desat</string>
     <string name="settings_projectdelete">Esborrar el projecte</string>
     <string name="settings_projectdelete_client">Esborra el client</string>
     <string name="settings_projectdeleteconfirm">Vols esborrar «{name}»? Les tasques es conservaran sense projecte.</string>

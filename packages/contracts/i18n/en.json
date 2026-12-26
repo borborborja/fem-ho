@@ -752,6 +752,7 @@
   "settings.overtimeVisible": "Show time outside hours as overtime",
   "settings.passwordChanged": "Password changed. The other sessions were closed.",
   "settings.profileEmail": "Email",
+  "settings.profileSaved": "Name saved",
   "settings.profileName": "Name",
   "settings.projectDeleteConfirm": "Delete “{name}”? Its tasks will be kept without a project.",
   "settings.projectDeleteConfirm.client": "Delete “{name}”? Its tasks will be kept without a client.",

@@ -505,6 +505,8 @@ class AppViewModel(private val container: Container) : ViewModel() {
     private var openTaskJob: Job? = null
     private var openNotificationJob: Job? = null
     private var scopeModeJob: Job? = null
+    // Una lectura que va començar abans del PATCH no pot desfer una preferència acabada de desar.
+    private val profileMutex = Mutex()
     private var profileLoadJob: Job? = null
     private var pomodoroLoadJob: Job? = null
     private var calendarSuggestionsLoadJob: Job? = null
@@ -822,8 +824,13 @@ class AppViewModel(private val container: Container) : ViewModel() {
             _profileTimezone.value = cachedTimezone ?: defaultTimezone
             cachedLocale?.let { applyProfileLocale(it) }
             val api = container.api(sessionAccount)
-            val settings = runCatching { api.settings() }.getOrNull() ?: return@launch
-            settings.profile?.let { showAccountProfile(sessionAccount, it) }
+            val settings = profileMutex.withLock {
+                val result = runCatching { api.settings() }.getOrNull() ?: return@launch
+                if (activeAccount != sessionAccount) return@launch
+                _gravatarEnabled.value = result.settings.gravatar
+                result.profile?.let { showAccountProfile(sessionAccount, it) }
+                result
+            }
             val mode = settings.settings.scopeMode
             if (mode != null) {
                 container.settings.setScopeMode(mode)
@@ -1513,9 +1520,13 @@ class AppViewModel(private val container: Container) : ViewModel() {
         val sessionAccount = activeAccount ?: return
         if (profileLoadJob?.isActive == true) return
         profileLoadJob = sessionScope.launch {
-            runCatching { container.refreshUserSettings(sessionAccount).profile }
-                .onSuccess { if (it != null) showAccountProfile(sessionAccount, it) }
-                .onFailure { if (it is CancellationException) throw it }
+            profileMutex.withLock {
+                val result = runCatching { container.refreshUserSettings(sessionAccount) }
+                    .onFailure { if (it is CancellationException) throw it }.getOrNull() ?: return@launch
+                if (activeAccount != sessionAccount) return@launch
+                _gravatarEnabled.value = result.settings.gravatar
+                result.profile?.let { showAccountProfile(sessionAccount, it) }
+            }
         }
     }
 
@@ -1683,54 +1694,25 @@ class AppViewModel(private val container: Container) : ViewModel() {
         applyProfileLocale(profile.locale)
     }
 
-    /**
-     * Actualitza el nom de l'usuari.
-     *
-     * **Es desa en perdre el focus** (onBlur), no a cada tecla: el mateix criteri que
-     * la web, que fa el PATCH quan surt del camp.
-     */
-    fun setName(name: String) {
-        val sessionAccount = activeAccount ?: return
-        sessionScope.launch {
-            runCatching { container.api(sessionAccount).updateProfile(name = name) }
-                .onSuccess { _profile.value = it }
+    suspend fun setName(name: String) {
+        profileMutex.withLock {
+            _profile.value = withCurrentAccount { container.api(it).updateProfile(name = name) }
         }
     }
 
-    /**
-     * Activa o desactiva Gravatar per a la foto de perfil.
-     *
-     * PATCH /api/v1/auth/settings {gravatar}. El valor es guarda localment i es
-     * sincronitza amb el servidor.
-     */
-    fun setGravatar(enabled: Boolean) {
-        val sessionAccount = activeAccount ?: return
-        sessionScope.launch {
-            runCatching { container.api(sessionAccount).updateSettings(gravatar = enabled) }
-                .onSuccess { _gravatarEnabled.value = enabled }
+    suspend fun setGravatar(enabled: Boolean) {
+        profileMutex.withLock {
+            withCurrentAccount { container.api(it).updateSettings(gravatar = enabled) }
+            _gravatarEnabled.value = enabled
         }
     }
 
-    /**
-     * Canvia la contrasenya de l'usuari.
-     *
-     * POST /api/v1/auth/password {current_password, new_password}. La validació
-     * de longitud mínima (10 caràcters) la fa la UI abans de cridar aquest mètode.
-     *
-     * @param current la contrasenya actual
-     * @param new la contrasenya nova
-     * @param onError callback amb el missatge d'error si falla
-     * @param onSuccess callback si ha anat bé
-     */
-    fun changePassword(current: String, new: String, onError: (String) -> Unit, onSuccess: () -> Unit) {
-        val sessionAccount = activeAccount ?: return
-        sessionScope.launch {
-            runCatching { container.api(sessionAccount).changePassword(current, new) }
-                .onSuccess { onSuccess() }
-                .onFailure { error ->
-                    onError((error as? FemhoApi.ApiException)?.detail.orEmpty())
-                }
-        }
+    /** Un error de connexió no vol dir que la contrasenya actual sigui incorrecta. */
+    suspend fun changePassword(current: String, new: String): Boolean = try {
+        withCurrentAccount { container.api(it).changePassword(current, new) }
+        true
+    } catch (e: FemhoApi.ApiException) {
+        if (e.problemType?.substringAfterLast('/') == "wrong-password") false else throw e
     }
 
     private fun tokenAction(action: suspend (FemhoApi) -> Unit) {

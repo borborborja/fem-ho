@@ -927,6 +927,7 @@
     <string name="settings_passwordchanged">Contraseña cambiada. Se han cerrado las otras sesiones.</string>
     <string name="settings_profileemail">Correo</string>
     <string name="settings_profilename">Nombre</string>
+    <string name="settings_profilesaved">Nombre guardado</string>
     <string name="settings_projectdelete">Borrar el proyecto</string>
     <string name="settings_projectdelete_client">Borrar el cliente</string>
     <string name="settings_projectdeleteconfirm">¿Quieres borrar «{name}»? Las tareas se conservarán sin proyecto.</string>

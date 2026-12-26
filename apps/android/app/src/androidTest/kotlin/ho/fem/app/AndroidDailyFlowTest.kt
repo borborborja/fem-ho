@@ -211,6 +211,7 @@ class AndroidDailyFlowTest {
         }
 
         verifyActivityNotifications(control, scope, token)
+        verifyProfile(password)
         tag("settings-tab-general").performScrollTo().performClick()
         tag("settings-logout").performScrollTo().performClick()
         signIn(argument("otherEmail"), password, language = "es")
@@ -555,6 +556,39 @@ class AndroidDailyFlowTest {
         compose.waitUntil(15_000) {
             compose.onAllNodes(hasTestTag("task-share-revoke-$id"), useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
         }
+    }
+
+    private fun verifyProfile(password: String) {
+        val container = (target.applicationContext as FemhoApplication).container
+        val api = container.api(requireNotNull(container.account()))
+        val name = "Updated on Android"
+        tag("settings-tab-profile").performScrollTo().performClick()
+        tag("profile-name").performScrollTo().performTextReplacement("  $name  ")
+        tag("profile-save", enabled = true).performScrollTo().performClick()
+        waitForText("Name saved")
+        tag("profile-save").assertIsNotEnabled()
+        assertEquals(name, runBlocking { api.profile().name })
+        tag("profile-gravatar", enabled = true).performScrollTo().performClick()
+        tag("profile-gravatar", enabled = true).assertIsOff()
+        assertEquals(false, runBlocking { api.settings().settings.gravatar })
+
+        val current = tag("profile-current-password")
+        val next = tag("profile-new-password")
+        current.performScrollTo().performTextReplacement("incorrect")
+        next.performScrollTo().performTextReplacement("short")
+        waitForText("The password has to be at least 10 characters.")
+        tag("profile-password-save").assertIsNotEnabled()
+        for (field in listOf(current, next)) {
+            check(SemanticsProperties.Password in field.fetchSemanticsNode().config)
+        }
+        next.performScrollTo().performTextReplacement("$password-new")
+        tag("profile-password-save", enabled = true).performScrollTo().performClick()
+        waitForText("The current password is not correct.")
+        current.performScrollTo().performTextReplacement(password)
+        tag("profile-password-save", enabled = true).performScrollTo().performClick()
+        waitForText("Password changed. The other sessions were closed.")
+        tag("profile-password-save").assertIsNotEnabled()
+        assertEquals(name, runBlocking { api.profile().name })
     }
 
     private fun verifyProjectManagement(scope: String) {

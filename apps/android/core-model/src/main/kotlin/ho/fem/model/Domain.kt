@@ -371,6 +371,7 @@ data class AuthTokens(
  */
 @Serializable
 data class UserSettingsView(
+    val gravatar: Boolean = true,
     @SerialName("scope_mode") val scopeMode: String? = null,
     @SerialName("done_cleared_at") val doneClearedAt: String? = null,
     @SerialName("doing_auto_stop_minutes") val doingAutoStopMinutes: Int? = null,

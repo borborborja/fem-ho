@@ -753,6 +753,7 @@
   "settings.overtimeVisible": "Ensenyar les hores fora d'horari com a extres",
   "settings.passwordChanged": "Contrasenya canviada. S'han tancat les altres sessions.",
   "settings.profileEmail": "Correu",
+  "settings.profileSaved": "Nom desat",
   "settings.profileName": "Nom",
   "settings.projectDeleteConfirm": "Vols esborrar «{name}»? Les tasques es conservaran sense projecte.",
   "settings.projectDeleteConfirm.client": "Vols esborrar «{name}»? Les tasques es conservaran sense client.",
