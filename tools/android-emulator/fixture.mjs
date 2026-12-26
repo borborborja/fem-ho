@@ -75,6 +75,7 @@ const task = await api('/api/v1/tasks', {
     checklists: [{ name: 'Release', items: [{ text: 'Check the workspace' }] }],
   },
 });
+const [checklist] = await api(`/api/v1/tasks/${task.id}/checklists`, { token: first.token });
 const calendar = await api('/api/v1/calendars', {
   method: 'POST',
   token: first.token,
@@ -208,6 +209,7 @@ process.stdout.write(
     secondProjectId: secondProject.id,
     teamProjectId: teamProject.id,
     taskId: task.id,
+    checklistId: checklist.id,
     today,
     yesterday,
     doneTodayId,

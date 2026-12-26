@@ -104,6 +104,7 @@ class AndroidDailyFlowTest {
         compose.onNodeWithTag("task-project").assertTextContains("Personal project A", substring = true)
         compose.onNodeWithTag("task-deadline").assertTextContains(dayLabel, substring = true)
         val revokedLink = verifyTaskSharing(control, token, task)
+        verifyChecklistSharing(control, token)
         tag("task-close").performClick()
         tag("search-clear").performClick()
         tag("search-input").assertTextContains("")
@@ -524,6 +525,35 @@ class AndroidDailyFlowTest {
             compose.onAllNodes(hasTestTag("task-share-revoke-$id"), useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
         }
         return id
+    }
+
+    private fun verifyChecklistSharing(control: String, token: String) {
+        val list = argument("checklistId")
+        tag("task-share").performScrollTo().performClick()
+        tag("task-share-permission-comment").performScrollTo().performClick()
+        tag("task-share-target").performScrollTo().performClick()
+        tag("task-share-checklist-$list").performClick()
+        compose.onAllNodes(hasTestTag("task-share-permission-comment"), useUnmergedTree = true).assertCountEquals(0)
+        tag("task-share-create", enabled = true).performClick()
+        val link = tag("task-share-url").fetchSemanticsNode().config[SemanticsProperties.Text].single().text
+        // Obrim la mateixa URL curta des de la connexió de control de l'emulador.
+        val content = request(control, URL(link).path, "POST", JSONObject())
+        assertEquals(false, content.has("task"))
+        assertEquals("view", content.getString("permission"))
+        assertEquals(list, content.getJSONArray("checklists").getJSONObject(0).getString("id"))
+        tag("task-share-close").performClick()
+
+        val links = request(control, "/api/v1/shares", token = token).getJSONArray("data")
+        val created = (0 until links.length()).map { links.getJSONObject(it) }.single { it.optString("checklist_id") == list }
+        assertEquals("Release", created.getString("target_title"))
+        assertEquals(true, created.isNull("task_id"))
+        val id = created.getString("id")
+        tag("share-visits-$id").performScrollTo().performClick()
+        tag("task-share-revoke-$id").performScrollTo().performClick()
+        tag("share-revoke-confirm").performClick()
+        compose.waitUntil(15_000) {
+            compose.onAllNodes(hasTestTag("task-share-revoke-$id"), useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
+        }
     }
 
     private fun verifyProjectFilter(task: String, personalScope: String, control: String, token: String) {

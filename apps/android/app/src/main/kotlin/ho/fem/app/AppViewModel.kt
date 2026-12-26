@@ -1241,6 +1241,7 @@ class AppViewModel(private val container: Container) : ViewModel() {
      * el dispositiu gira durant l'enviament, fins que es tanqui el diàleg. */
     fun createTaskShare(
         task: Task,
+        checklistId: String?,
         permission: String,
         requireName: Boolean,
         password: String?,
@@ -1249,12 +1250,17 @@ class AppViewModel(private val container: Container) : ViewModel() {
     ) {
         val account = activeAccount ?: return
         if (!isOpen(account, task.id) || _taskShare.value.busy) return
+        if (checklistId != null && _openTaskLists.value.checklists.none { it.id == checklistId }) {
+            _taskShare.value = TaskShareState(failed = true)
+            return
+        }
         val pending = TaskShareState(busy = true)
         _taskShare.value = pending
         sessionScope.launch {
             val result = runCatching {
                 container.api(account).createShare(
-                    taskId = task.id,
+                    taskId = if (checklistId == null) task.id else null,
+                    checklistId = checklistId,
                     permission = permission,
                     requireName = requireName,
                     password = password,

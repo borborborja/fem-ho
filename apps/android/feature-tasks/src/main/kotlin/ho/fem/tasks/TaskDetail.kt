@@ -642,7 +642,7 @@ fun TaskDetail(
             comments.forEach { comment ->
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        text = comment.authorName ?: comment.authorId.orEmpty(),
+                        text = comment.authorName ?: people.firstOrNull { it.id == comment.authorId }?.name.orEmpty(),
                         color = Femho.colors.inkSoft,
                         fontSize = FemhoText.meta,
                         fontWeight = FontWeight.SemiBold,

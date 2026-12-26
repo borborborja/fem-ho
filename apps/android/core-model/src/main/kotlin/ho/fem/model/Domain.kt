@@ -454,6 +454,10 @@ data class Comment(
     val id: String,
     @SerialName("task_id") val taskId: String,
     @SerialName("author_id") val authorId: String? = null,
+    // Els comentaris externs ja vénen amb una etiqueta pseudònima. La podem
+    // conservar a la mateixa columna on la base local desa el nom de qui parla.
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.json.JsonNames("guest_name")
     @SerialName("author_name") val authorName: String? = null,
     @SerialName("agent_id") val agentId: String? = null,
     val body: String,

@@ -2,6 +2,7 @@ package ho.fem.app
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -16,7 +17,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -47,6 +51,7 @@ import ho.fem.designsystem.Femho
 import ho.fem.designsystem.FemhoShape
 import ho.fem.designsystem.FemhoText
 import ho.fem.model.CalendarDate
+import ho.fem.model.Checklist
 import ho.fem.model.ShareAccess
 import ho.fem.model.SharePermission
 import ho.fem.model.ShareSummary
@@ -62,7 +67,7 @@ import kotlinx.coroutines.launch
 
 /** La fitxa i els ajustos han de mostrar la mateixa destinació i els mateixos permisos. */
 @Composable
-internal fun SharePanel(model: AppViewModel, task: Task? = null) {
+internal fun SharePanel(model: AppViewModel, task: Task? = null, checklists: List<Checklist> = emptyList()) {
     val timezone by model.profileTimezone.collectAsStateWithLifecycle()
     val zone = remember(timezone) { runCatching { ZoneId.of(timezone) }.getOrElse { ZoneId.systemDefault() } }
     val locale = LocalConfiguration.current.locales[0]
@@ -79,7 +84,7 @@ internal fun SharePanel(model: AppViewModel, task: Task? = null) {
     LaunchedEffect(task?.id, created.shareId, revision) {
         failed = false
         try {
-            entries = model.shares().filter { task == null || it.taskId == task.id }
+            entries = model.shares()
         } catch (error: Exception) {
             if (error is CancellationException) throw error
             failed = true
@@ -91,7 +96,7 @@ internal fun SharePanel(model: AppViewModel, task: Task? = null) {
             Text(stringResource(R.string.share_title))
         }
         if (open || created.url != null || created.busy) {
-            CreateShareDialog(model, task, zone, created) {
+            CreateShareDialog(model, task, checklists, zone, created) {
                 if (!created.busy) {
                     open = false
                     model.clearTaskShare()
@@ -106,6 +111,7 @@ internal fun SharePanel(model: AppViewModel, task: Task? = null) {
     }
     val prefix = if (task == null) "share" else "task-share"
     entries.orEmpty().forEach { item ->
+        if (task != null && item.taskId != task.id && checklists.none { it.id == item.checklistId }) return@forEach
         key(item.id) {
             ShareEntry(item, prefix, format, model) { confirming = item }
         }
@@ -269,10 +275,16 @@ private const val MIN_SHARE_PASSWORD_LENGTH = 6
 private fun CreateShareDialog(
     model: AppViewModel,
     task: Task,
+    checklists: List<Checklist>,
     zone: ZoneId,
     state: AppViewModel.TaskShareState,
     onClose: () -> Unit,
 ) {
+    var listId by rememberSaveable(task.id) { mutableStateOf<String?>(null) }
+    val selectedList = checklists.find { it.id == listId }
+    // Si la llista desapareix durant la sincronització, no podem passar a
+    // compartir tota la tasca de manera implícita.
+    val missingList = listId != null && selectedList == null
     var permission by rememberSaveable { mutableStateOf(SharePermission.VIEW) }
     var requireName by rememberSaveable { mutableStateOf(false) }
     // El secret no es desa al Bundle. Si Android refà el diàleg abans de l'enviament,
@@ -298,15 +310,24 @@ private fun CreateShareDialog(
             ) {
                 Text(task.title, fontWeight = FontWeight.SemiBold)
                 if (link != null) {
+                    selectedList?.let { Text("${stringResource(R.string.share_checklist)} · ${it.name}") }
                     SelectionContainer {
                         Text(link, modifier = Modifier.testTag("task-share-url"))
                     }
                     Text(stringResource(R.string.share_oncewarning))
                     if (copied == false) Text(stringResource(R.string.share_copyfailed), color = Femho.colors.dangerText)
                 } else {
+                    if (checklists.isNotEmpty() || missingList) {
+                        ShareDestination(checklists, listId, enabled = !state.busy) {
+                            if (it != listId) permission = SharePermission.VIEW
+                            listId = it
+                        }
+                    }
+                    if (missingList) ShareFieldError(stringResource(R.string.share_targetunavailable))
                     Text(stringResource(R.string.share_permission))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         SharePermission.entries.forEach { option ->
+                            if (listId != null && option == SharePermission.COMMENT) return@forEach
                             FilterChip(
                                 selected = option == permission,
                                 onClick = { permission = option },
@@ -371,11 +392,11 @@ private fun CreateShareDialog(
                 Button(
                     onClick = {
                         model.createTaskShare(
-                            task, permission.name.lowercase(), requireName, password.takeIf { hasPassword },
+                            task, listId, permission.name.lowercase(), requireName, password.takeIf { hasPassword },
                             expiry?.let { CalendarDate.lastInstantOfDay(it, zone).toString() }, maxViews,
                         )
                     },
-                    enabled = !state.busy && !invalidPassword && !invalidDate && !invalidLimit,
+                    enabled = !state.busy && !missingList && !invalidPassword && !invalidDate && !invalidLimit,
                     modifier = Modifier.testTag("task-share-create"),
                 ) { Text(stringResource(if (state.busy) R.string.state_loading else R.string.nav_create)) }
             } else {
@@ -391,6 +412,41 @@ private fun CreateShareDialog(
             }
         },
     )
+}
+
+@Composable
+private fun ShareDestination(
+    lists: List<Checklist>,
+    listId: String?,
+    enabled: Boolean,
+    onSelect: (String?) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val whole = stringResource(R.string.share_wholetask)
+    val kind = stringResource(R.string.share_checklist)
+    val name = if (listId == null) whole else lists.find { it.id == listId }
+        ?.let { "$kind · ${it.name}" } ?: stringResource(R.string.share_targetunavailable)
+    Box {
+        OutlinedButton(
+            onClick = { expanded = true },
+            enabled = enabled,
+            modifier = Modifier.fillMaxWidth().testTag("task-share-target"),
+        ) { Text("$name  ▾") }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(
+                text = { Text(whole) },
+                onClick = { expanded = false; onSelect(null) },
+                modifier = Modifier.testTag("task-share-whole"),
+            )
+            lists.forEach { list ->
+                DropdownMenuItem(
+                    text = { Text("$kind · ${list.name}") },
+                    onClick = { expanded = false; onSelect(list.id) },
+                    modifier = Modifier.testTag("task-share-checklist-${list.id}"),
+                )
+            }
+        }
+    }
 }
 
 @Composable

@@ -1793,7 +1793,7 @@ private fun TaskDetailSheet(model: AppViewModel) {
             onDelete = { model.deleteTask(task) },
             onTakeOver = { model.takeOver(task, it) },
             onClose = model::closeTask,
-            shareContent = { SharePanel(model, task) },
+            shareContent = { SharePanel(model, task, taskLists.checklists) },
             attachments = openAttachments,
             attachmentError = attachmentError,
             onPickAttachment = { picker.launch("*/*") },
