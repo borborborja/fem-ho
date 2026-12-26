@@ -281,7 +281,12 @@ export async function listEventOccurrences(
         !isGooglePrivateClassification(row.classification) ||
         googleOwner(row)),
   );
-  const googleFields = (row: CalendarEventRow): Partial<EventOccurrenceView> =>
+  // La fitxa de la sessió ha de poder mostrar el detall de qualsevol cita visible.
+  // Les altres credencials conserven la projecció que ja tenien.
+  const showDescription =
+    principal.kind === 'user' &&
+    (principal.credentialType === undefined || principal.credentialType === 'session');
+  const detailFields = (row: CalendarEventRow): Partial<EventOccurrenceView> =>
     row.source_provider === 'google'
       ? {
           description: row.description,
@@ -296,12 +301,14 @@ export async function listEventOccurrences(
             isTrue(row.google_event_writable),
           google_has_guests: isTrue(row.google_has_guests),
         }
-      : {};
+      : showDescription && row.description != null
+        ? { description: row.description }
+        : {};
 
   const overrides = new Map<string, EventOccurrenceView>();
   for (const row of rowsVisibles) {
     if (row.recurrence_id === null) continue;
-    const view = { ...toView(row, row.scope_id, true), ...googleFields(row) };
+    const view = { ...toView(row, row.scope_id, true), ...detailFields(row) };
     overrides.set(markKey(view.calendar_id, view.uid, view.recurrence_id), view);
   }
   const out: EventOccurrenceView[] = [];
@@ -321,6 +328,7 @@ export async function listEventOccurrences(
         ...toView(master, master.scope_id, true),
         recurrence_id: event.recurrenceId,
         summary: event.summary,
+        ...(showDescription && event.description != null ? { description: event.description } : {}),
         location: event.location,
         starts_at: event.startsAt,
         ends_at: event.endsAt ?? event.startsAt,
@@ -365,7 +373,7 @@ export async function listEventOccurrences(
         calendar_id: master.calendar_id,
         status: subscribed?.status ?? master.status,
         is_override: false,
-        ...googleFields(master),
+        ...detailFields(master),
       });
     }
   }

@@ -94,6 +94,7 @@ test('la diària ordena cites i tasques juntes i permet baixar un adjunt de la c
   const { id } = await post('events', {
     calendar_id,
     summary: 'Visita al taller',
+    description: 'Portar el comprovant de la reserva',
     starts_at: '2027-01-04T12:00:00Z',
     ends_at: '2027-01-04T13:00:00Z',
   });
@@ -115,6 +116,7 @@ test('la diària ordena cites i tasques juntes i permet baixar un adjunt de la c
   await expect(items).toContainText(['Agafar les claus', 'Visita al taller']);
   await items.last().click();
   const sheet = page.getByTestId('event-sheet');
+  await expect(sheet).toContainText('Portar el comprovant de la reserva');
   await expect(sheet).toContainText(filename);
   await expect(sheet.getByTestId('attachment-input')).toHaveCount(0);
   expect(await sheet.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);

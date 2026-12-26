@@ -192,6 +192,7 @@ describe('GET /events', () => {
     const creat = await api('POST', '/api/v1/events', {
       calendar_id: eventsCalendar,
       summary: 'Anglès',
+      description: 'Dur el quadern',
       starts_at: '2026-09-02T17:00:00Z',
       ends_at: '2026-09-02T18:00:00Z',
       rrule: 'FREQ=WEEKLY',
@@ -203,11 +204,12 @@ describe('GET /events', () => {
       '/api/v1/events?from=2026-09-01T00:00:00Z&to=2026-10-01T00:00:00Z',
     );
     const ocurrencies = res
-      .json<{ summary: string; starts_at: string }[]>()
+      .json<{ summary: string; starts_at: string; description?: string }[]>()
       .filter((o) => o.summary === 'Anglès');
 
     // 2, 9, 16, 23 i 30 de setembre.
     expect(ocurrencies).toHaveLength(5);
+    expect(ocurrencies.every((item) => item.description === 'Dur el quadern')).toBe(true);
   });
 
   it('identifica cada RDATE i no barreja excepcions de calendaris amb el mateix UID', async () => {
