@@ -2330,6 +2330,19 @@ function ProfileTab() {
   const [done, setDone] = useState(false);
   const [gravatarSays, setGravatarSays] = useState<string | null>(null);
 
+  const [nameSaved, setNameSaved] = useState(false);
+  const rename = useMutation(async () => {
+    const value = name.trim();
+    if (!value || value === profile.name) {
+      setName(profile.name);
+      return;
+    }
+    await updateProfile({ name: value });
+    setName(value);
+    setNameSaved(true);
+  });
+  const gravatar = useMutation((value: boolean) => updateSettings({ gravatar: value }));
+
   /**
    * Omplir el nom amb el que hi ha a Gravatar.
    *
@@ -2344,10 +2357,12 @@ function ProfileTab() {
       return;
     }
     setGravatarSays(null);
-    setName(found.display_name);
     await updateProfile({ name: found.display_name });
+    setName(found.display_name.trim());
+    setNameSaved(true);
   });
 
+  const short = next.length > 0 && next.length < 10;
   const change = useMutation(async () => {
     await api.post('/api/v1/auth/password', {
       current_password: current,
@@ -2369,13 +2384,37 @@ function ProfileTab() {
           <input
             className="plou-input"
             data-testid="profile-name"
+            autoComplete="name"
             value={name}
-            onChange={(event) => setName(event.target.value)}
+            readOnly={rename.busy || fill.busy}
+            onChange={(event) => {
+              setName(event.target.value);
+              setNameSaved(false);
+              rename.reset();
+            }}
             onBlur={() => {
-              if (name.trim() !== '' && name !== profile.name) void updateProfile({ name });
+              if (!rename.busy && !fill.busy) void rename.run();
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.nativeEvent.isComposing)
+                event.currentTarget.blur();
             }}
           />
         </label>
+        {rename.error && (
+          <div className="task-error" role="alert">
+            {failureText(rename.error)}{' '}
+            <button
+              type="button"
+              className="plou-btn"
+              data-testid="profile-name-retry"
+              onClick={() => void rename.run()}
+            >
+              {t('nav.retry')}
+            </button>
+          </div>
+        )}
+        {nameSaved && <span role="status">{t('settings.profileSaved')}</span>}
         <div style={{ fontSize: 12.5, color: 'var(--ink-faint)' }}>{profile.email ?? ''}</div>
         <div style={{ fontSize: 12.5, color: 'var(--ink-faint)' }}>{profile.timezone}</div>
       </Group>
@@ -2388,7 +2427,12 @@ function ProfileTab() {
               label={t('settings.gravatar')}
               testId="settings-gravatar"
               checked={settings.gravatar !== false}
-              onChange={(value) => void updateSettings({ gravatar: value })}
+              disabled={gravatar.busy || fill.busy}
+              onChange={(value) => {
+                setGravatarSays(null);
+                fill.reset();
+                void gravatar.run(value);
+              }}
             />
           </div>
         </div>
@@ -2402,6 +2446,11 @@ function ProfileTab() {
           {t('settings.gravatarHelp')}
         </p>
 
+        {(gravatar.error || fill.error) && (
+          <div role="alert" className="task-error">
+            {failureText(gravatar.error ?? fill.error)}
+          </div>
+        )}
         {gravatarSays !== null ? (
           <p style={{ margin: 0, fontSize: 12, color: 'var(--ink-soft)' }}>{gravatarSays}</p>
         ) : null}
@@ -2410,49 +2459,82 @@ function ProfileTab() {
           type="button"
           className="plou-btn"
           data-testid="settings-gravatar-fill"
-          disabled={fill.busy || settings.gravatar === false}
-          onClick={() => void fill.run()}
+          disabled={rename.busy || gravatar.busy || fill.busy || settings.gravatar === false}
+          onClick={() => {
+            gravatar.reset();
+            rename.reset();
+            setNameSaved(false);
+            setGravatarSays(null);
+            void fill.run();
+          }}
         >
           {t('settings.gravatarFill')}
         </button>
       </Group>
 
       <Group title={t('settings.changePassword')}>
-        <input
-          className="plou-input"
-          type="password"
-          data-testid="password-current"
-          value={current}
-          placeholder={t('settings.currentPassword')}
-          onChange={(event) => setCurrent(event.target.value)}
-        />
-        <input
-          className="plou-input"
-          type="password"
-          data-testid="password-new"
-          value={next}
-          placeholder={t('settings.newPassword')}
-          onChange={(event) => setNext(event.target.value)}
-        />
-        {change.error !== undefined ? (
-          <p role="alert" style={{ margin: 0, fontSize: 12, color: 'var(--danger-text)' }}>
-            {change.error.message}
-          </p>
-        ) : null}
-        {done ? (
-          <p style={{ margin: 0, fontSize: 12, color: 'var(--ink-soft)' }}>
-            {t('settings.passwordChanged')}
-          </p>
-        ) : null}
-        <button
-          type="button"
-          className="plou-btn plou-btn-primary"
-          data-testid="password-submit"
-          disabled={change.busy}
-          onClick={() => void change.run()}
+        <form
+          style={{ display: 'grid', gap: 12, minWidth: 0 }}
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (current && next && !short && !change.busy) void change.run();
+          }}
         >
-          {t('nav.save')}
-        </button>
+          <input autoComplete="username" value={profile.email ?? ''} readOnly hidden />
+          <input
+            className="plou-input"
+            type="password"
+            data-testid="password-current"
+            autoComplete="current-password"
+            required
+            disabled={change.busy}
+            value={current}
+            aria-label={t('settings.currentPassword')}
+            placeholder={t('settings.currentPassword')}
+            onChange={(event) => {
+              setCurrent(event.target.value);
+              change.reset();
+              setDone(false);
+            }}
+          />
+          <input
+            className="plou-input"
+            type="password"
+            data-testid="password-new"
+            autoComplete="new-password"
+            required
+            disabled={change.busy}
+            value={next}
+            aria-label={t('settings.newPassword')}
+            aria-invalid={short}
+            aria-describedby={short ? 'password-hint' : undefined}
+            placeholder={t('settings.newPassword')}
+            onChange={(event) => {
+              setNext(event.target.value);
+              change.reset();
+              setDone(false);
+            }}
+          />
+          {short && (
+            <span id="password-hint" className="task-error">
+              {t('error.password-too-short')}
+            </span>
+          )}
+          {change.error && (
+            <div role="alert" className="task-error">
+              {failureText(change.error)}
+            </div>
+          )}
+          {done && <span role="status">{t('settings.passwordChanged')}</span>}
+          <button
+            type="submit"
+            className="plou-btn plou-btn-primary"
+            data-testid="password-submit"
+            disabled={change.busy || !current || !next || short}
+          >
+            {t('nav.save')}
+          </button>
+        </form>
       </Group>
     </>
   );
