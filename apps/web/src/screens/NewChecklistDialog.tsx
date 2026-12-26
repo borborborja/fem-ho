@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useTaskTypeRules } from '../board/useTaskTypeRules.js';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { t, projectFilter } from '@fem-ho/contracts';
 import { v7 as uuidv7 } from 'uuid';
 import { api, failureText } from '../app/api.js';
@@ -57,8 +58,8 @@ export function NewChecklistDialog({
   const matches = choices.filter((task) => fold(task.title).includes(search));
   const types = useApi<{ data: TaskType[] }>(existing ? null : '/api/v1/task-types');
   const scopeTypes = types.data?.data.filter((item) => item.scope_id === scopeId) ?? [];
-  const config = settings.find((item) => item.scope_id === scopeId);
-  const required = config?.task_types_enabled && config.task_type_required;
+  const { required: requiredScopes, recover } = useTaskTypeRules(settings, types.reload);
+  const required = requiredScopes.has(scopeId);
   const lookup = existing ? tasks : types;
   const noun = projectNoun(settings, [scopeId]);
   const canCreate =
@@ -103,6 +104,10 @@ export function NewChecklistDialog({
     if (!lists[0]) throw new Error(t('checklist.openCreated'));
     onCreated(lists[0].id);
   });
+
+  useEffect(() => {
+    recover(save.error);
+  }, [save.error, recover]);
 
   return (
     <dialog

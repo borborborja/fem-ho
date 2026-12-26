@@ -382,3 +382,48 @@ test('la tipologia obligatòria es pot triar i autocompletar a totes les entrade
   await save('Trucar al restaurant', () => picker.click());
   await expect(summary).toHaveValue('');
 });
+
+test('si l’àmbit canvia mentre escrius, la tasca es recupera amb les tipologies noves', async ({
+  page,
+}) => {
+  const { headers, scopes } = await setup(page, 'tipologia-nova');
+  const scope_id = scopes[0]!.id;
+  const settings = page.waitForResponse('**/api/v1/scopes/settings');
+  const types = page.waitForResponse('**/api/v1/task-types');
+  await page.goto(`/?scopes=${scope_id}`);
+  const field = page.getByTestId('quick-add-inbox').getByRole('combobox');
+  await field.fill('Explicar la proposta');
+  await Promise.all([settings, types]);
+  const created = await page.request.post('/api/v1/task-types', {
+    headers,
+    data: { scope_id, name: 'Presentació' },
+  });
+  await expect(created).toBeOK();
+  const { id } = (await created.json()) as { id: string };
+  await expect(
+    await page.request.patch(`/api/v1/scopes/${scope_id}/settings`, {
+      headers,
+      data: { task_types_enabled: true, task_type_required: true },
+    }),
+  ).toBeOK();
+  const submit = () =>
+    page.waitForResponse(
+      (r) => r.url().endsWith('/api/v1/tasks') && r.request().method() === 'POST',
+    );
+  const refused = submit();
+  await field.press('Enter');
+  expect((await refused).status()).toBe(422);
+  const choice = page.getByTestId('quick-add-types').getByRole('button', { name: 'Presentació' });
+  await expect(choice).toBeVisible();
+  await expect(field).toHaveValue('Explicar la proposta');
+  const saved = submit();
+  await choice.click();
+  const response = await saved;
+  expect(response.status()).toBe(201);
+  expect(await response.json()).toMatchObject({
+    scope_id,
+    task_type_id: id,
+    title: 'Explicar la proposta',
+  });
+  await expect(field).toHaveValue('');
+});

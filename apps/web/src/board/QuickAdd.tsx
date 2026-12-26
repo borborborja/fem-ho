@@ -7,18 +7,13 @@
  */
 
 import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import {
-  foldQuickAdd,
-  parseQuickAdd,
-  revertToken,
-  t,
-  type QuickAddContext,
-  type QuickAddToken,
-} from '@fem-ho/contracts';
+import { foldQuickAdd, parseQuickAdd, revertToken, t, type QuickAddToken } from '@fem-ho/contracts';
 import { QuickAddInput } from '@fem-ho/design-system/femho';
 
+import type { EntryContext } from './useQuickAddContext.js';
+
 export interface QuickAddProps {
-  context: QuickAddContext;
+  context: EntryContext;
   /** El nom de la columna, per al marcador de posició. */
   columnLabel: string;
   /** Colors dels àmbits, per als punts del desplegable. */
@@ -250,11 +245,14 @@ export function QuickAdd({
         if (revision.current === submitting && loadDraft(draftStorageKey) === escrit)
           storeDraft(draftStorageKey, '');
       },
-      () => {
+      (error: unknown) => {
+        const needsType = context.recoverType?.(error) === true;
         // Un gest de captura tardà no pot trepitjar el text que ja s'està escrivint.
-        if (revision.current === submitting) setText(escrit);
-        setFallada(true);
-        inputRef.current?.focus();
+        if (revision.current !== submitting) return;
+        setText(escrit);
+        setPickedScope(scopeId);
+        setSubmitted(needsType);
+        setFallada(!needsType);
       },
     );
   };
@@ -281,7 +279,13 @@ export function QuickAdd({
     : submitted && !parsed.title
       ? t('task.titleRequired')
       : missingType
-        ? t(types.length > 0 ? 'error.task-type-required' : 'task.typeUnavailable')
+        ? t(
+            types.length > 0
+              ? 'error.task-type-required'
+              : context.loadingTypes
+                ? 'state.loading'
+                : 'task.typeUnavailable',
+          )
         : submitted && parsed.error === 'scope-required'
           ? candidates[0]
             ? t('board.quickAdd.scopeRequired', { scope: candidates[0].name })

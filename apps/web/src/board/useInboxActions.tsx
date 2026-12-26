@@ -1,17 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import {
-  eventDateOf,
-  generatePosition,
-  t,
-  type TaskStatus,
-  type QuickAddContext,
-} from '@fem-ho/contracts';
+import { eventDateOf, generatePosition, t, type TaskStatus } from '@fem-ho/contracts';
 import { v7 as uuidv7 } from 'uuid';
 import { api, ApiError, failureText } from '../app/api.js';
 import { useSession, useSessionData } from '../app/session.js';
 import { useMutation } from '../app/useApi.js';
 import { useToasts } from '../app/toasts.js';
 import type { EventOccurrence, InboxEvent, InboxMail } from '../app/types.js';
+import type { EntryContext } from './useQuickAddContext.js';
 import { eventKey } from './InboxEventCard.js';
 
 /** La mateixa agrupació a la columna i al calendari, també en tornar d'una vista a l'altra. */
@@ -39,7 +34,7 @@ export function useColumnGroups() {
 export function useInboxActions(
   timezone: string,
   defaultFor: (scopeId: string) => string | undefined,
-  context: QuickAddContext,
+  context: EntryContext,
   refresh: () => void,
 ) {
   const { notify } = useToasts();
@@ -117,7 +112,14 @@ export function useInboxActions(
         if (context.scopes.find((scope) => scope.id === event.scope_id)?.taskTypeRequired) {
           setConverting(event);
         } else {
-          perform(eventKey(event), () => convert(event));
+          perform(eventKey(event), async () => {
+            try {
+              await convert(event);
+            } catch (error) {
+              if (!context.recoverType?.(error)) throw error;
+              setConverting(event);
+            }
+          });
         }
       },
       onMailToTask: (mail: InboxMail) =>

@@ -1,21 +1,25 @@
 import { useMemo } from 'react';
+import { useTaskTypeRules } from './useTaskTypeRules.js';
 import type { QuickAddContext } from '@fem-ho/contracts';
 import { useSessionData } from '../app/session.js';
 import type { ScopeSettingsPage, TaskType } from '../app/types.js';
 import { useBoardQuery } from '../sync/board-sync.js';
 
+export type EntryContext = QuickAddContext & {
+  recoverType?: (error: unknown) => boolean;
+  loadingTypes?: boolean;
+};
+
 /** El resum no té àmbit actiu. Fins i tot si només n'hi ha un, cal indicar-lo. */
 export function useQuickAddContext(settings: ScopeSettingsPage['data'], active?: string[]) {
   const { scopes, projects, people } = useSessionData();
   const types = useBoardQuery<{ data: TaskType[] }>('/api/v1/task-types');
-  const context = useMemo<QuickAddContext>(() => {
+  const { required, recover } = useTaskTypeRules(settings, types.reload);
+  const context = useMemo<EntryContext>(() => {
     const visible = scopes.filter(({ id }) => !active || active.includes(id));
-    const required = new Set(
-      settings
-        .filter((row) => row.task_types_enabled && row.task_type_required)
-        .map((row) => row.scope_id),
-    );
     return {
+      recoverType: recover,
+      loadingTypes: types.loading || types.revalidating,
       scopes: visible.map((scope) => ({
         id: scope.id,
         name: scope.name,
@@ -30,6 +34,16 @@ export function useQuickAddContext(settings: ScopeSettingsPage['data'], active?:
         .filter((type) => !active || active.includes(type.scope_id))
         .map((type) => ({ id: type.id, name: type.name, scopeId: type.scope_id })),
     };
-  }, [scopes, projects, people, settings, active, types.data]);
+  }, [
+    scopes,
+    projects,
+    people,
+    required,
+    recover,
+    active,
+    types.data,
+    types.loading,
+    types.revalidating,
+  ]);
   return { context, taskTypes: types };
 }

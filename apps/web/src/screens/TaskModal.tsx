@@ -1,3 +1,4 @@
+import { useTaskTypeRules } from '../board/useTaskTypeRules.js';
 import { useTimeCompletion } from '../board/useTimeCompletion.js';
 /**
  * El modal d'edició completa. docs/02 §7.
@@ -331,11 +332,8 @@ export function TaskModal({
   const [missingTitle, setMissingTitle] = useState(false);
   const typeRef = useRef<HTMLSelectElement>(null);
   const [missingType, setMissingType] = useState(false);
-  const typeRequired =
-    creating &&
-    scopeSettings.some(
-      (row) => row.scope_id === draft?.scope_id && row.task_types_enabled && row.task_type_required,
-    );
+  const { required, recover } = useTaskTypeRules(scopeSettings, taskTypes.reload);
+  const typeRequired = creating && required.has(draft?.scope_id ?? '');
   const [openAfterDiscard, setOpenAfterDiscard] = useState<string | null>(null);
   const save = useMutation(async () => {
     if (draft === null) return;
@@ -389,6 +387,10 @@ export function TaskModal({
     }
     onClose();
   });
+
+  useEffect(() => {
+    if (recover(save.error)) setMissingType(true);
+  }, [save.error, recover]);
 
   const tryClose = (): void => {
     if (save.busy) return;
