@@ -34,12 +34,43 @@ export function ConfirmDeleteDialog({
   onClose: () => void;
   onDelete: () => Promise<void>;
 }) {
+  return (
+    <ConfirmationDialog
+      prompt={prompt}
+      onClose={onClose}
+      onConfirm={onDelete}
+      title={t('nav.delete')}
+      confirmLabel={t('nav.delete')}
+    />
+  );
+}
+
+/** Es dona el focus a Cancel·la perquè un segon Enter mai no descarti canvis. */
+export function ConfirmationDialog({
+  prompt,
+  title,
+  confirmLabel,
+  onClose,
+  onConfirm,
+  testId = 'card-confirm-delete',
+  cancelTestId = 'card-delete-cancel',
+  confirmTestId = 'card-delete-confirm',
+}: {
+  prompt: string;
+  title: string;
+  confirmLabel: string;
+  onClose: () => void;
+  onConfirm: () => Promise<void> | void;
+  testId?: string;
+  cancelTestId?: string;
+  confirmTestId?: string;
+}) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const titleId = useId();
   const descriptionId = useId();
   const remove = useMutation(async () => {
-    await onDelete();
+    await onConfirm();
     onClose();
   });
 
@@ -57,8 +88,9 @@ export function ConfirmDeleteDialog({
       role="alertdialog"
       aria-labelledby={titleId}
       aria-describedby={descriptionId}
-      data-testid="card-confirm-delete"
+      data-testid={testId}
       onCancel={(event) => {
+        event.stopPropagation();
         event.preventDefault();
         if (!remove.busy) onClose();
       }}
@@ -66,14 +98,14 @@ export function ConfirmDeleteDialog({
       onPointerDown={(event) => event.stopPropagation()}
       onClick={(event) => event.stopPropagation()}
     >
-      <h2 id={titleId}>{t('nav.delete')}</h2>
+      <h2 id={titleId}>{title}</h2>
       <p id={descriptionId}>{prompt}</p>
       {remove.error !== undefined && <p role="alert">{failureText(remove.error)}</p>}
       <div className="femho-delete-dialog-actions">
         <button
           ref={cancelRef}
           type="button"
-          data-testid="card-delete-cancel"
+          data-testid={cancelTestId}
           disabled={remove.busy}
           onClick={onClose}
         >
@@ -81,11 +113,11 @@ export function ConfirmDeleteDialog({
         </button>
         <button
           type="button"
-          data-testid="card-delete-confirm"
+          data-testid={confirmTestId}
           disabled={remove.busy}
           onClick={() => void remove.run()}
         >
-          {t('nav.delete')}
+          {confirmLabel}
         </button>
       </div>
     </dialog>,

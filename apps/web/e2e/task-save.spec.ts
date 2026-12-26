@@ -178,3 +178,103 @@ test("l'afegida ràpida del tauler desa el mode d'IA que indica el sigil", async
     ai_mode: 'delegated',
   });
 });
+
+test('un formulari nou demana el títol i conserva les dades quan el servidor falla', async ({
+  page,
+}) => {
+  const { scopes } = await setup(page, 'retry');
+  await page.goto(`/?scopes=${scopes[0]!.id}`);
+  await page.getByTestId('full-edit-inbox').click();
+  const modal = page.getByTestId('task-modal');
+  for (const control of ['task-new-subtask', 'task-new-checklist', 'task-comments', 'task-share']) {
+    await expect(modal.getByTestId(control)).toHaveCount(0);
+  }
+  await modal.getByTestId('task-save').click();
+  const input = modal.getByTestId('task-title');
+  await expect(input).toBeFocused();
+  await expect(modal.getByRole('alert')).toContainText('títol');
+  await input.fill('Arribar a temps');
+  await page.route('**/api/v1/tasks', (route) => route.fulfill({ status: 503 }), { times: 1 });
+  await modal.getByTestId('task-save').click();
+  await expect(modal.getByRole('alert')).toContainText('servidor');
+  await expect(input).toHaveValue('Arribar a temps');
+  await page.keyboard.press('Escape');
+  const dialog = page.getByTestId('task-confirm-close');
+  await expect(dialog).toContainText('canvis sense desar');
+  await expect(page.getByTestId('task-keep-editing')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(input).toHaveValue('Arribar a temps');
+  await input.press('Control+Enter');
+  await expect(modal).toHaveCount(0);
+  await expect(page.getByTestId('inbox-rail')).toContainText('Arribar a temps');
+});
+
+test('la fitxa i la compartició caben al mòbil i Escape només tanca el diàleg actiu', async ({
+  page,
+}) => {
+  const { scopes, headers } = await setup(page, 'mobile');
+  const response = await page.request.post('/api/v1/tasks', {
+    headers,
+    data: { scope_id: scopes[0]!.id, title: 'Visita al despatx' },
+  });
+  const task = (await response.json()) as Task;
+  await page.setViewportSize({ width: 320, height: 590 });
+  await page.goto(`/?task=${task.id}`);
+  const modal = page.getByTestId('task-modal');
+  await expect(modal.getByTestId('task-save')).toBeInViewport();
+  expect(
+    await modal
+      .locator('.task-editor')
+      .evaluate((element) => element.scrollWidth - element.clientWidth),
+  ).toBeLessThanOrEqual(1);
+  await modal.getByTestId('task-share').click();
+  const share = page.getByTestId('share-dialog');
+  await expect(share).toBeVisible();
+  expect(
+    await share.evaluate((element) => element.scrollWidth - element.clientWidth),
+  ).toBeLessThanOrEqual(1);
+  await page.keyboard.press('Escape');
+  await expect(share).toHaveCount(0);
+  await expect(modal).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(modal).toHaveCount(0);
+});
+
+test('compartir respecta el final del dia al perfil i permet recuperar una còpia fallida', async ({
+  page,
+}) => {
+  const { headers, scopes } = await setup(page, 'share');
+  await expect(
+    await page.request.patch('/api/v1/auth/me', { headers, data: { timezone: 'Europe/Madrid' } }),
+  ).toBeOK();
+  const response = await page.request.post('/api/v1/tasks', {
+    headers,
+    data: { scope_id: scopes[0]!.id, title: 'Compartir una visita' },
+  });
+  const task = (await response.json()) as Task;
+  await page.goto(`/?task=${task.id}`);
+  await page.getByTestId('task-share').click();
+  await page.getByTestId('share-expires').fill('2031-07-14');
+  const sent = page.waitForRequest(
+    (request) =>
+      new URL(request.url()).pathname === '/api/v1/shares' && request.method() === 'POST',
+  );
+  await page.getByTestId('share-create').click();
+  expect((await sent).postDataJSON()).toMatchObject({ expires_at: '2031-07-14T21:59:59.999Z' });
+  await expect(page.getByTestId('share-url')).toHaveValue(/^https?:\/\/[^/]+\/s\//);
+  await page.evaluate(() =>
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true }),
+  );
+  await page.getByTestId('share-copy').click();
+  await expect(page.getByTestId('share-dialog').getByRole('alert')).toContainText('manualment');
+  await page.evaluate(() =>
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: async () => {} },
+      configurable: true,
+    }),
+  );
+  await page.getByTestId('share-copy').click();
+  await expect(page.getByTestId('share-copy')).toHaveText('Copiat');
+  await expect(page.getByTestId('share-dialog').getByRole('alert')).toHaveCount(0);
+});

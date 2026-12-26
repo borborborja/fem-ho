@@ -1021,6 +1021,7 @@
     <string name="setup_subtitle">Crea la primera cuenta de administrador de esta instancia.</string>
     <string name="setup_title">Empecemos</string>
     <string name="share_accesses">Accesos</string>
+    <string name="share_copyfailed">No se ha podido copiar el enlace. Selecciónalo y cópialo manualmente.</string>
     <string name="share_enter">Entrar</string>
     <string name="share_entername">¿Cómo te llamas?</string>
     <string name="share_enterpassword">Este enlace pide una contraseña</string>
@@ -1028,6 +1029,7 @@
     <string name="share_expiresat">Caduca el</string>
     <string name="share_lastaccess">Último acceso</string>
     <string name="share_maxviews">Visitas máximas</string>
+    <string name="share_oncewarning">Copia el enlace ahora. Al cerrar esta ventana ya no podrás recuperarlo.</string>
     <string name="share_password">Contraseña</string>
     <string name="share_passwordplaceholder">Sin contraseña</string>
     <string name="share_permission">Qué puede hacer quien abra el enlace</string>

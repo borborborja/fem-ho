@@ -1021,6 +1021,7 @@
     <string name="setup_subtitle">Create the first administrator account of this instance.</string>
     <string name="setup_title">Let\'s begin</string>
     <string name="share_accesses">Visits</string>
+    <string name="share_copyfailed">Couldn’t copy the link. Select it and copy it manually.</string>
     <string name="share_enter">Enter</string>
     <string name="share_entername">What is your name?</string>
     <string name="share_enterpassword">This link asks for a password</string>
@@ -1028,6 +1029,7 @@
     <string name="share_expiresat">Expires on</string>
     <string name="share_lastaccess">Last visit</string>
     <string name="share_maxviews">Maximum visits</string>
+    <string name="share_oncewarning">Copy the link now. You won’t be able to retrieve it after closing this window.</string>
     <string name="share_password">Password</string>
     <string name="share_passwordplaceholder">No password</string>
     <string name="share_permission">What the person opening the link can do</string>

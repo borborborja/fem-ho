@@ -1272,3 +1272,96 @@ button {
     grid-template-columns: minmax(0, 1fr) 340px;
   }
 }
+
+.task-field-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.task-editor .plou-input,
+.task-field-pair > label {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.task-editor-footer {
+  position: sticky;
+  bottom: -18px;
+  padding: 12px 0 18px;
+  margin-bottom: -18px;
+  border-top: 1px solid var(--card-border);
+  background: var(--panel-bg);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.task-error {
+  flex-basis: 100%;
+  color: var(--danger-text);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 540px) {
+  .task-field-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .femho-delete-dialog-actions {
+    flex-wrap: wrap;
+  }
+}
+
+.task-dialog {
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-card);
+  color: var(--ink);
+  background: var(--panel-bg);
+  width: min(560px, calc(100vw - 32px));
+  margin: auto;
+  max-width: none;
+  max-height: 92dvh;
+}
+
+.task-dialog::backdrop,
+dialog[data-testid='share-dialog']::backdrop {
+  background: var(--dialog-backdrop);
+}
+
+.task-editor {
+  scroll-padding-bottom: 90px;
+  overflow-wrap: anywhere;
+}
+
+.task-editor * {
+  min-width: 0;
+}
+
+.task-editor-title:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 4px;
+  border-radius: 6px;
+}
+
+.task-editor-actions {
+  margin-inline-start: auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 9px;
+}
+
+@media (max-width: 430px) {
+  .task-editor-actions {
+    gap: 6px;
+  }
+
+  .task-editor-actions .plou-btn {
+    font-size: 13px;
+    padding-inline: 10px;
+  }
+}

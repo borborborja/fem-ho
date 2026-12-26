@@ -1021,6 +1021,7 @@
     <string name="setup_subtitle">Crea el primer compte d\'administrador d\'aquesta instància.</string>
     <string name="setup_title">Comencem</string>
     <string name="share_accesses">Accessos</string>
+    <string name="share_copyfailed">No s’ha pogut copiar l’enllaç. Selecciona’l i copia’l manualment.</string>
     <string name="share_enter">Entrar</string>
     <string name="share_entername">Com et dius?</string>
     <string name="share_enterpassword">Aquest enllaç demana una contrasenya</string>
@@ -1028,6 +1029,7 @@
     <string name="share_expiresat">Caduca el</string>
     <string name="share_lastaccess">Últim accés</string>
     <string name="share_maxviews">Visites màximes</string>
+    <string name="share_oncewarning">Copia l’enllaç ara. Quan tanquis aquesta finestra ja no es podrà recuperar.</string>
     <string name="share_password">Contrasenya</string>
     <string name="share_passwordplaceholder">Sense contrasenya</string>
     <string name="share_permission">Què pot fer qui obri l\'enllaç</string>

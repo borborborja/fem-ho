@@ -12,7 +12,7 @@ import { useTimeCompletion } from '../board/useTimeCompletion.js';
  * comentari—, que es desen soles perquè no formen part del formulari.
  */
 
-import { useEffect, useEffectEvent, useLayoutEffect, useState } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import {
   dateTime,
   getLocale,
@@ -29,10 +29,10 @@ import { api, ApiError, failureText } from '../app/api.js';
 import { Attachments } from '../app/Attachments.js';
 import { taskAiMethodLabel, taskAiStatusLabel, type TaskAiExecution } from '../app/task-ai.js';
 import { McpSourceBadge } from '../board/McpSourceBadge.js';
+import { ConfirmationDialog } from '../board/DeleteTaskDialog.js';
 import { SubtaskRow } from '../board/SubtaskRow.js';
 import { TaskAiAction } from '../board/TaskAiAction.js';
 import { useSessionData } from '../app/session.js';
-import { useToasts } from '../app/toasts.js';
 import { useApi, useMutation } from '../app/useApi.js';
 import { useBoardQuery } from '../sync/board-sync.js';
 import { useSubtaskSync } from '../sync/subtask-sync.js';
@@ -188,7 +188,6 @@ export function TaskModal({
   onOpenList,
 }: TaskModalProps) {
   const { scopes, projects, people } = useSessionData();
-  const { notify } = useToasts();
   const creating = create !== undefined;
   const completion = useTimeCompletion();
 
@@ -251,19 +250,19 @@ export function TaskModal({
    */
   const [deleting, setDeleting] = useState(false);
 
-  const remove = useMutation(async () => {
+  const remove = async () => {
     if (taskId === undefined) return;
     await api.delete(`/api/v1/tasks/${taskId}`);
     onChanged();
     onClose();
-  });
+  };
   const [newSubtask, setNewSubtask] = useState('');
   const [newComment, setNewComment] = useState('');
   /** Reclamar-la va en dos temps: el botó, i llavors a quina columna la vols. */
   const [takingOver, setTakingOver] = useState(false);
   const [takeOverError, setTakeOverError] = useState<string | null>(null);
   const [activityFilter, setActivityFilter] = useState<'all' | 'ai' | 'human'>('all');
-  const labels = useApi<Label[]>('/api/v1/labels');
+  const labels = useApi<Label[]>(creating ? null : '/api/v1/labels');
   const taskTypes = useApi<{ data: TaskType[] }>('/api/v1/task-types');
   /** El nom que s'està escrivint per a una etiqueta nova; `null` si no n'hi ha cap. */
   const [newLabel, setNewLabel] = useState<string | null>(null);
@@ -315,8 +314,16 @@ export function TaskModal({
     edits[key] === base?.[key] ? undefined : edits[key];
   const dirty = (Object.keys(edits) as (keyof Draft)[]).some((key) => changed(key) !== undefined);
 
+  const titleRef = useRef<HTMLInputElement>(null);
+  const [missingTitle, setMissingTitle] = useState(false);
+  const [openAfterDiscard, setOpenAfterDiscard] = useState<string | null>(null);
   const save = useMutation(async () => {
     if (draft === null) return;
+    if (!draft.title.trim()) {
+      setMissingTitle(true);
+      titleRef.current?.focus();
+      return;
+    }
 
     if (creating) {
       if (scope === undefined) return;
@@ -325,7 +332,7 @@ export function TaskModal({
         scope_id: scope.id,
         project_id: draft.project_id || undefined,
         task_type_id: draft.task_type_id || undefined,
-        title: draft.title.trim() === '' ? t('task.new') : draft.title,
+        title: draft.title.trim(),
         status: create.status,
         description: draft.description === '' ? undefined : draft.description,
         due_date: draft.due_date === '' ? undefined : draft.due_date,
@@ -359,26 +366,19 @@ export function TaskModal({
   });
 
   const tryClose = (): void => {
+    if (save.busy) return;
     if (dirty) setConfirming(true);
     else onClose();
   };
 
-  const handleModalKey = useEffectEvent((event: KeyboardEvent): void => {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      tryClose();
-    }
-    if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
-      event.preventDefault();
-      void save.run();
-    }
-  });
+  const dialog = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
-    // El teclat ha de continuar actiu mentre arriben les dades i es redibuixa la fitxa.
-    const listener = (event: KeyboardEvent): void => handleModalKey(event);
-    document.addEventListener('keydown', listener);
-    return () => document.removeEventListener('keydown', listener);
+    const element = dialog.current!;
+    element.showModal();
+    return () => element.close();
   }, []);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const reportFailure = (cause: unknown) => setActionError(failureText(cause));
 
   const patch = (values: Partial<Draft>): void => {
     setEdits((current) => ({ ...current, ...values }));
@@ -408,29 +408,44 @@ export function TaskModal({
   );
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={data?.title ?? ''}
+    <dialog
+      ref={dialog}
+      className="task-dialog"
+      aria-label={data?.title ?? t(creating ? 'task.new' : 'task.edit')}
       data-testid="task-modal"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) tryClose();
+      onCancel={(event) => {
+        if (event.currentTarget !== event.target) return;
+        event.preventDefault();
+        tryClose();
       }}
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 70,
-        display: 'grid',
-        placeItems: 'center',
-        padding: 20,
-        background: 'var(--scrim)',
-        overflowY: 'auto',
+      onClick={(event) => {
+        if (event.currentTarget === event.target) tryClose();
+      }}
+      onKeyDown={(event) => {
+        // La confirmació pot ser en un portal: la seva drecera no ha de desar la fitxa de sota.
+        if (
+          event.defaultPrevented ||
+          event.nativeEvent.isComposing ||
+          confirming ||
+          deleting ||
+          save.busy ||
+          !event.currentTarget.contains(event.target as Node)
+        )
+          return;
+        if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+          event.preventDefault();
+          void save.run();
+        }
       }}
     >
       {completion.dialog}
       <div
+        className="task-editor"
         style={{
           width: '100%',
+          minWidth: 0,
+          boxSizing: 'border-box',
+          gridTemplateColumns: 'minmax(0,1fr)',
           maxWidth: 560,
           /**
            * `--panel-bg` i no `--card-bg`.
@@ -447,7 +462,7 @@ export function TaskModal({
           padding: '22px 22px 18px',
           display: 'grid',
           gap: 14,
-          maxHeight: '90vh',
+          maxHeight: '90dvh',
           overflowY: 'auto',
         }}
       >
@@ -489,24 +504,60 @@ export function TaskModal({
                   }}
                 />
               )}
+              {!creating && (
+                <button
+                  type="button"
+                  data-testid="task-share"
+                  onClick={() => {
+                    if (taskId !== undefined) onShare(taskId);
+                  }}
+                  style={{
+                    border: 'none',
+                    background: 'transparent',
+                    font: 'inherit',
+                    marginInlineStart: 'auto',
+                    flexShrink: 0,
+                    fontSize: 13,
+                    minHeight: 32,
+                    cursor: 'pointer',
+                    color: 'var(--ink-soft)',
+                  }}
+                >
+                  {t('task.share')}
+                </button>
+              )}
             </div>
 
             <input
+              ref={titleRef}
+              autoFocus={creating}
               value={draft.title}
+              placeholder={t('task.title')}
+              aria-label={t('task.title')}
+              aria-invalid={missingTitle}
+              className="task-editor-title"
               data-testid="task-title"
-              onChange={(event) => patch({ title: event.target.value })}
+              onChange={(event) => {
+                setMissingTitle(false);
+                patch({ title: event.target.value });
+              }}
               style={{
                 font: 'inherit',
                 fontSize: 19,
                 fontWeight: 700,
                 border: 'none',
-                outline: 'none',
+                minWidth: 0,
                 background: 'transparent',
                 color: 'var(--ink)',
                 padding: 0,
               }}
             />
 
+            {missingTitle && (
+              <div role="alert" className="task-error">
+                {t('task.titleRequired')}
+              </div>
+            )}
             <label style={{ display: 'grid', gap: 5 }}>
               {label(t('task.description'))}
               <textarea
@@ -518,7 +569,7 @@ export function TaskModal({
               />
             </label>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+            <div className="task-field-pair">
               <label style={{ display: 'grid', gap: 5 }}>
                 {label(t('task.scope'))}
                 {/*
@@ -573,7 +624,8 @@ export function TaskModal({
                       .then(() => {
                         task.reload();
                         onChanged();
-                      });
+                      })
+                      .catch(reportFailure);
                   }}
                 >
                   <option value="">{t('task.noProject')}</option>
@@ -639,7 +691,7 @@ export function TaskModal({
               </div>
             )}
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+            <div className="task-field-pair">
               <label style={{ display: 'grid', gap: 5 }}>
                 {label(t('task.dueDate'))}
                 <input
@@ -792,10 +844,12 @@ export function TaskModal({
                           // S'aplica de seguida i no al desar: assignar és un gest, no un
                           // camp del formulari, i el servidor ja el registra com a tal.
                           const call = assigned ? api.delete : api.post;
-                          void call(`/api/v1/tasks/${taskId}/assignees/${person.id}`).then(() => {
-                            task.reload();
-                            onChanged();
-                          });
+                          void call(`/api/v1/tasks/${taskId}/assignees/${person.id}`)
+                            .then(() => {
+                              task.reload();
+                              onChanged();
+                            })
+                            .catch(reportFailure);
                         }}
                         style={{
                           padding: '5px 11px',
@@ -858,7 +912,8 @@ export function TaskModal({
                       .then(() => {
                         task.reload();
                         onChanged();
-                      });
+                      })
+                      .catch(reportFailure);
                   }}
                 >
                   <option value="">{t('stats.noType')}</option>
@@ -871,176 +926,194 @@ export function TaskModal({
               </section>
             )}
 
-            <section style={{ display: 'grid', gap: 6 }}>
-              {label(t('task.labels'))}
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                {/*
+            {/* Aquestes accions escriuen directament al servidor i necessiten una tasca desada. */}
+            {!creating && taskId !== undefined && (
+              <>
+                <section style={{ display: 'grid', gap: 6 }}>
+                  {label(t('task.labels'))}
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                    {/*
                   Només les etiquetes de l'àmbit de la tasca: una d'un altre àmbit el
                   servidor la rebutja amb un 422, i oferir-la seria oferir un error.
                 */}
-                {scopeLabels.map((entry) => {
-                  const posada = (data?.label_ids ?? []).includes(entry.id);
-                  return (
-                    <button
-                      key={entry.id}
-                      type="button"
-                      data-testid={`task-label-${entry.id}`}
-                      aria-pressed={posada}
-                      title={posada ? t('task.label.remove') : t('task.label.add')}
-                      onClick={() => {
-                        const url = `/api/v1/tasks/${taskId}/labels/${entry.id}`;
-                        void (posada ? api.delete(url) : api.post(url)).then(() => {
-                          // La fitxa també: `label_ids` viu a la tasca, i sense
-                          // rellegir-la el xip es queda com estava.
-                          task.reload();
-                          onChanged();
-                        });
-                      }}
-                      style={{
-                        padding: '4px 10px',
-                        borderRadius: 100,
-                        cursor: 'pointer',
-                        font: 'inherit',
-                        fontSize: 11,
-                        // Posada: plena i amb el color de l'etiqueta a la vora esquerra.
-                        // No posada: fantasma. Es distingeixen sense llegir-les.
-                        border: posada ? 'none' : '1px dashed var(--card-border)',
-                        background: posada ? 'var(--tag-bg)' : 'transparent',
-                        color: posada ? 'var(--tag-text)' : 'var(--ink-soft)',
-                        borderLeft: `3px solid var(${entry.color})`,
-                      }}
-                    >
-                      {entry.name}
-                    </button>
-                  );
-                })}
+                    {scopeLabels.map((entry) => {
+                      const posada = (data?.label_ids ?? []).includes(entry.id);
+                      return (
+                        <button
+                          key={entry.id}
+                          type="button"
+                          data-testid={`task-label-${entry.id}`}
+                          aria-pressed={posada}
+                          title={posada ? t('task.label.remove') : t('task.label.add')}
+                          onClick={() => {
+                            const url = `/api/v1/tasks/${taskId}/labels/${entry.id}`;
+                            void (posada ? api.delete(url) : api.post(url))
+                              .then(() => {
+                                // La fitxa també: `label_ids` viu a la tasca, i sense
+                                // rellegir-la el xip es queda com estava.
+                                task.reload();
+                                onChanged();
+                              })
+                              .catch(reportFailure);
+                          }}
+                          style={{
+                            padding: '4px 10px',
+                            borderRadius: 100,
+                            cursor: 'pointer',
+                            font: 'inherit',
+                            fontSize: 11,
+                            // Posada: plena i amb el color de l'etiqueta a la vora esquerra.
+                            // No posada: fantasma. Es distingeixen sense llegir-les.
+                            border: posada ? 'none' : '1px dashed var(--card-border)',
+                            background: posada ? 'var(--tag-bg)' : 'transparent',
+                            color: posada ? 'var(--tag-text)' : 'var(--ink-soft)',
+                            borderLeft: `3px solid var(${entry.color})`,
+                          }}
+                        >
+                          {entry.name}
+                        </button>
+                      );
+                    })}
 
-                {/*
+                    {/*
                   I el camí per fer-ne una, que és el que faltava. Va aquí i no a Ajustos
                   perquè el moment en què vols una etiqueta és mentre mires la tasca que
                   la necessita; anar-la a crear a una altra pantalla i tornar és el
                   camí que fa que ningú n'usi.
                 */}
-                {newLabel === null ? (
-                  <button
-                    type="button"
-                    className="plou-btn plou-btn-ghost"
-                    data-testid="task-label-new"
-                    onClick={() => setNewLabel('')}
-                    style={{ fontSize: 11, padding: '4px 10px' }}
-                  >
-                    {t('task.newLabel')}
-                  </button>
-                ) : (
+                    {newLabel === null ? (
+                      <button
+                        type="button"
+                        className="plou-btn plou-btn-ghost"
+                        data-testid="task-label-new"
+                        onClick={() => setNewLabel('')}
+                        style={{ fontSize: 11, padding: '4px 10px' }}
+                      >
+                        {t('task.newLabel')}
+                      </button>
+                    ) : (
+                      <input
+                        className="plou-input"
+                        autoFocus
+                        data-testid="task-label-name"
+                        placeholder={t('task.newLabel.placeholder')}
+                        value={newLabel}
+                        onChange={(event) => setNewLabel(event.target.value)}
+                        onBlur={() => setNewLabel(null)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Escape') {
+                            event.preventDefault();
+                            setNewLabel(null);
+                          }
+                          if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+                          event.preventDefault();
+                          const name = newLabel.trim();
+                          if (name === '' || data?.scope_id === undefined) return;
+                          setNewLabel(null);
+                          void api
+                            .post<Label>('/api/v1/labels', { scope_id: data.scope_id, name })
+                            .then(async (creada) => {
+                              // Neix posada: si l'has escrita mirant aquesta tasca, és
+                              // d'aquesta tasca. Crear-la i haver-la de clicar seria un pas
+                              // de més que no serveix per a res.
+                              await api.post(`/api/v1/tasks/${taskId}/labels/${creada.id}`);
+                              labels.reload();
+                              task.reload();
+                              onChanged();
+                            })
+                            .catch(reportFailure);
+                        }}
+                        style={{ fontSize: 11, padding: '4px 10px', width: 150 }}
+                      />
+                    )}
+                  </div>
+                  {scopeLabels.length === 0 && newLabel === null ? (
+                    <EmptyState>{t('task.empty.labels')}</EmptyState>
+                  ) : null}
+                </section>
+
+                <section style={{ display: 'grid', gap: 4 }}>
+                  {label(t('task.subtasks'))}
+                  {(subtasks.data ?? []).length === 0 ? (
+                    <EmptyState>{t('task.empty.subtasks')}</EmptyState>
+                  ) : (
+                    (subtasks.data ?? []).map((subtask) => (
+                      <SubtaskRow
+                        key={subtask.id}
+                        subtask={subtask}
+                        onUpdate={subtaskSync.updateSubtask}
+                        onDelete={() => subtaskSync.deleteSubtask(subtask)}
+                      />
+                    ))
+                  )}
                   <input
                     className="plou-input"
-                    autoFocus
-                    data-testid="task-label-name"
-                    placeholder={t('task.newLabel.placeholder')}
-                    value={newLabel}
-                    onChange={(event) => setNewLabel(event.target.value)}
-                    onBlur={() => setNewLabel(null)}
+                    data-testid="task-new-subtask"
+                    value={newSubtask}
+                    placeholder={t('task.newSubtask')}
+                    onChange={(event) => setNewSubtask(event.target.value)}
                     onKeyDown={(event) => {
-                      if (event.key === 'Escape') setNewLabel(null);
-                      if (event.key !== 'Enter') return;
-                      const name = newLabel.trim();
-                      if (name === '' || data?.scope_id === undefined) return;
-                      setNewLabel(null);
-                      void api
-                        .post<Label>('/api/v1/labels', { scope_id: data.scope_id, name })
-                        .then(async (creada) => {
-                          // Neix posada: si l'has escrita mirant aquesta tasca, és
-                          // d'aquesta tasca. Crear-la i haver-la de clicar seria un pas
-                          // de més que no serveix per a res.
-                          await api.post(`/api/v1/tasks/${taskId}/labels/${creada.id}`);
-                          labels.reload();
-                          task.reload();
-                          onChanged();
-                        });
+                      if (
+                        event.key !== 'Enter' ||
+                        event.nativeEvent.isComposing ||
+                        newSubtask.trim() === ''
+                      )
+                        return;
+                      event.preventDefault();
+                      void subtaskSync
+                        .createSubtask(newSubtask.trim())
+                        .then(() =>
+                          setNewSubtask((current) => (current === newSubtask ? '' : current)),
+                        )
+                        .catch(reportFailure);
                     }}
-                    style={{ fontSize: 11, padding: '4px 10px', width: 150 }}
                   />
-                )}
-              </div>
-              {scopeLabels.length === 0 && newLabel === null ? (
-                <EmptyState>{t('task.empty.labels')}</EmptyState>
-              ) : null}
-            </section>
+                </section>
 
-            <section style={{ display: 'grid', gap: 4 }}>
-              {label(t('task.subtasks'))}
-              {(subtasks.data ?? []).length === 0 ? (
-                <EmptyState>{t('task.empty.subtasks')}</EmptyState>
-              ) : (
-                (subtasks.data ?? []).map((subtask) => (
-                  <SubtaskRow
-                    key={subtask.id}
-                    subtask={subtask}
-                    onUpdate={subtaskSync.updateSubtask}
-                    onDelete={() => subtaskSync.deleteSubtask(subtask)}
-                  />
-                ))
-              )}
-              <input
-                className="plou-input"
-                data-testid="task-new-subtask"
-                value={newSubtask}
-                placeholder={t('task.newSubtask')}
-                onChange={(event) => setNewSubtask(event.target.value)}
-                onKeyDown={(event) => {
-                  if (
-                    event.key !== 'Enter' ||
-                    event.nativeEvent.isComposing ||
-                    newSubtask.trim() === ''
-                  )
-                    return;
-                  event.preventDefault();
-                  void subtaskSync
-                    .createSubtask(newSubtask.trim())
-                    .then(() => setNewSubtask((current) => (current === newSubtask ? '' : current)))
-                    .catch((error: unknown) => notify(failureText(error), { tone: 'error' }));
-                }}
-              />
-            </section>
+                <section style={{ display: 'grid', gap: 6 }}>
+                  {label(t('task.checklists'))}
+                  {(checklists.data ?? []).map((checklist) => (
+                    <div
+                      key={checklist.id}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        padding: '8px 11px',
+                        borderRadius: 10,
+                        border: '1px solid var(--card-border)',
+                      }}
+                    >
+                      <button
+                        type="button"
+                        data-testid={`task-checklist-${checklist.id}`}
+                        onClick={() => {
+                          if (!dirty) onOpenList(checklist.id);
+                          else {
+                            setOpenAfterDiscard(checklist.id);
+                            setConfirming(true);
+                          }
+                        }}
+                        style={{
+                          flex: 1,
+                          textAlign: 'left',
+                          border: 'none',
+                          background: 'transparent',
+                          padding: 0,
+                          cursor: 'pointer',
+                          font: 'inherit',
+                          fontSize: 12.5,
+                          color: 'var(--ink)',
+                        }}
+                      >
+                        {checklist.name} ·{' '}
+                        {t('checklist.count', {
+                          done: checklist.items.filter((item) => item.done).length,
+                          total: checklist.items.length,
+                        })}
+                      </button>
 
-            <section style={{ display: 'grid', gap: 6 }}>
-              {label(t('task.checklists'))}
-              {(checklists.data ?? []).map((checklist) => (
-                <div
-                  key={checklist.id}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 8,
-                    padding: '8px 11px',
-                    borderRadius: 10,
-                    border: '1px solid var(--card-border)',
-                  }}
-                >
-                  <button
-                    type="button"
-                    data-testid={`task-checklist-${checklist.id}`}
-                    onClick={() => onOpenList(checklist.id)}
-                    style={{
-                      flex: 1,
-                      textAlign: 'left',
-                      border: 'none',
-                      background: 'transparent',
-                      padding: 0,
-                      cursor: 'pointer',
-                      font: 'inherit',
-                      fontSize: 12.5,
-                      color: 'var(--ink)',
-                    }}
-                  >
-                    {checklist.name} ·{' '}
-                    {t('checklist.count', {
-                      done: checklist.items.filter((item) => item.done).length,
-                      total: checklist.items.length,
-                    })}
-                  </button>
-
-                  {/*
+                      {/*
                     **Pinejar també des d'aquí.**
 
                     Fins ara només es podia des de la targeta del tauler, desplegant-ne les
@@ -1049,65 +1122,64 @@ export function TaskModal({
                     llistes hi són llistades — deixar-hi l'acció fora obligava a sortir del
                     lloc on ja eres.
                   */}
+                      <button
+                        type="button"
+                        data-testid={`task-checklist-pin-${checklist.id}`}
+                        aria-pressed={checklist.pinned}
+                        onClick={() => {
+                          const call = checklist.pinned ? api.delete : api.post;
+                          void call(`/api/v1/checklists/${checklist.id}/pin`)
+                            .then(() => {
+                              checklists.reload();
+                            })
+                            .catch(reportFailure);
+                        }}
+                        style={{
+                          border: 'none',
+                          background: 'transparent',
+                          padding: 0,
+                          cursor: 'pointer',
+                          font: 'inherit',
+                          fontSize: 11,
+                          fontWeight: 700,
+                          color: checklist.pinned ? 'var(--brand-ink)' : 'var(--ink-faint)',
+                        }}
+                      >
+                        {checklist.pinned ? t('checklist.unpinAction') : t('checklist.pin')}
+                      </button>
+                    </div>
+                  ))}
                   <button
                     type="button"
-                    data-testid={`task-checklist-pin-${checklist.id}`}
-                    aria-pressed={checklist.pinned}
+                    data-testid="task-new-checklist"
                     onClick={() => {
-                      const call = checklist.pinned ? api.delete : api.post;
-                      void call(`/api/v1/checklists/${checklist.id}/pin`).then(() => {
-                        checklists.reload();
-                      });
+                      void api
+                        .post(`/api/v1/tasks/${taskId}/checklists`, {
+                          id: uuidv7(),
+                          name: t('task.checklists'),
+                        })
+                        .then(() => {
+                          checklists.reload();
+                        });
                     }}
                     style={{
+                      textAlign: 'left',
                       border: 'none',
                       background: 'transparent',
                       padding: 0,
                       cursor: 'pointer',
                       font: 'inherit',
-                      fontSize: 11,
-                      fontWeight: 700,
-                      color: checklist.pinned ? 'var(--brand-ink)' : 'var(--ink-faint)',
+                      fontSize: 12,
+                      color: 'var(--ink-faint)',
                     }}
                   >
-                    {checklist.pinned ? t('checklist.unpinAction') : t('checklist.pin')}
+                    {t('task.newChecklist')}
                   </button>
-                </div>
-              ))}
-              <button
-                type="button"
-                data-testid="task-new-checklist"
-                onClick={() => {
-                  void api
-                    .post(`/api/v1/tasks/${taskId}/checklists`, {
-                      id: uuidv7(),
-                      name: t('task.checklists'),
-                    })
-                    .then(() => {
-                      checklists.reload();
-                    });
-                }}
-                style={{
-                  textAlign: 'left',
-                  border: 'none',
-                  background: 'transparent',
-                  padding: 0,
-                  cursor: 'pointer',
-                  font: 'inherit',
-                  fontSize: 12,
-                  color: 'var(--ink-faint)',
-                }}
-              >
-                {t('task.newChecklist')}
-              </button>
-            </section>
+                </section>
 
-            {/* Una tasca que encara no existeix no té on penjar res. */}
-            {!creating && taskId !== undefined && (
-              <Attachments parent="tasks" parentId={taskId} label={label} />
-            )}
+                <Attachments parent="tasks" parentId={taskId} label={label} />
 
-            {/*
+                {/*
               **La conversa amb l'agent és la mateixa que la de comentaris, no una de nova.**
 
               Amb una pestanya IA a part hi hauria dos llocs on mirar què s'ha dit d'aquesta
@@ -1116,289 +1188,298 @@ export function TaskModal({
               qui parla, quina pregunta espera resposta, i que el que adjuntis aquí sota li
               arriba amb el traspàs.
             */}
-            <section
-              data-testid={ia ? 'task-ai-conversation' : 'task-comments'}
-              style={{ display: 'grid', gap: 6 }}
-            >
-              {label(ia ? t('task.aiConversation') : t('task.comments'))}
+                <section
+                  data-testid={ia ? 'task-ai-conversation' : 'task-comments'}
+                  style={{ display: 'grid', gap: 6 }}
+                >
+                  {label(ia ? t('task.aiConversation') : t('task.comments'))}
 
-              {/*
+                  {/*
                 **El pany i el camí de tornada, junts.** Van al mateix lloc perquè són la
                 mateixa pregunta —«qui la té?»— i la resposta canvia el que pots fer: amb
                 l'agent a dins no es toca, i quan surt te la pots endur amb tot el que hi ha
                 escrit.
               */}
-              {ia && !creating && data !== undefined ? (
-                bloquejada ? (
-                  <p
-                    data-testid="task-locked-notice"
-                    style={{
-                      margin: 0,
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 6,
-                      padding: '7px 11px',
-                      borderRadius: 12,
-                      background: 'var(--ghost-bg)',
-                      fontSize: 12,
-                      color: 'var(--ink-soft)',
-                    }}
-                  >
-                    <span aria-hidden="true">🔒</span>
-                    {t('ai.lock.working', {
-                      time: shortTime(getLocale(), new Date(data.locked_until ?? '')),
-                    })}
-                  </p>
-                ) : data.ai_mode !== 'manual' ? (
-                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                    {takingOver ? (
-                      <>
-                        {/* A quina columna. Endevinar-ho seria decidir-ho per tu. */}
-                        <span style={{ fontSize: 12, color: 'var(--ink-soft)' }}>
-                          {t('ai.takeOver.where')}
-                        </span>
-                        {(['todo', 'doing'] as const).map((status) => (
+                  {ia && !creating && data !== undefined ? (
+                    bloquejada ? (
+                      <p
+                        data-testid="task-locked-notice"
+                        style={{
+                          margin: 0,
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          padding: '7px 11px',
+                          borderRadius: 12,
+                          background: 'var(--ghost-bg)',
+                          fontSize: 12,
+                          color: 'var(--ink-soft)',
+                        }}
+                      >
+                        <span aria-hidden="true">🔒</span>
+                        {t('ai.lock.working', {
+                          time: shortTime(getLocale(), new Date(data.locked_until ?? '')),
+                        })}
+                      </p>
+                    ) : data.ai_mode !== 'manual' ? (
+                      <div
+                        style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}
+                      >
+                        {takingOver ? (
+                          <>
+                            {/* A quina columna. Endevinar-ho seria decidir-ho per tu. */}
+                            <span style={{ fontSize: 12, color: 'var(--ink-soft)' }}>
+                              {t('ai.takeOver.where')}
+                            </span>
+                            {(['todo', 'doing'] as const).map((status) => (
+                              <button
+                                key={status}
+                                type="button"
+                                className="plou-btn plou-btn-ghost"
+                                data-testid={`task-take-over-${status}`}
+                                style={{ fontSize: 12 }}
+                                onClick={() => {
+                                  void api
+                                    .post(`/api/v1/tasks/${taskId ?? ''}/take-over`, { status })
+                                    .then(() => {
+                                      setTakingOver(false);
+                                      task.reload();
+                                      activity.reload();
+                                      onChanged();
+                                    })
+                                    .catch((cause: unknown) =>
+                                      setTakeOverError(failureText(cause)),
+                                    );
+                                }}
+                              >
+                                {t(`board.column.${status}`)}
+                              </button>
+                            ))}
+                          </>
+                        ) : (
                           <button
-                            key={status}
                             type="button"
                             className="plou-btn plou-btn-ghost"
-                            data-testid={`task-take-over-${status}`}
+                            data-testid="task-take-over"
                             style={{ fontSize: 12 }}
-                            onClick={() => {
-                              void api
-                                .post(`/api/v1/tasks/${taskId ?? ''}/take-over`, { status })
-                                .then(() => {
-                                  setTakingOver(false);
-                                  task.reload();
-                                  activity.reload();
-                                  onChanged();
-                                })
-                                .catch((cause: unknown) => setTakeOverError(failureText(cause)));
-                            }}
+                            onClick={() => setTakingOver(true)}
                           >
-                            {t(`board.column.${status}`)}
+                            {t('ai.takeOver.action')}
                           </button>
-                        ))}
-                      </>
-                    ) : (
-                      <button
-                        type="button"
-                        className="plou-btn plou-btn-ghost"
-                        data-testid="task-take-over"
-                        style={{ fontSize: 12 }}
-                        onClick={() => setTakingOver(true)}
-                      >
-                        {t('ai.takeOver.action')}
-                      </button>
-                    )}
-                    {takeOverError === null ? null : (
-                      <span style={{ fontSize: 12, color: 'var(--danger-text)' }}>
-                        {takeOverError}
-                      </span>
-                    )}
-                  </div>
-                ) : null
-              ) : null}
+                        )}
+                        {takeOverError === null ? null : (
+                          <span style={{ fontSize: 12, color: 'var(--danger-text)' }}>
+                            {takeOverError}
+                          </span>
+                        )}
+                      </div>
+                    ) : null
+                  ) : null}
 
-              {/*
+                  {/*
                 L'avís, amb icona i text i no només color (docs/04 §8). Marxa quan respons:
                 no hi ha cap botó de «vist», perquè el que desencalla l'agent és la
                 resposta.
               */}
-              {data?.needs_attention === true ? (
-                <p
-                  data-testid="task-attention-notice"
-                  style={{
-                    margin: 0,
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    padding: '7px 11px',
-                    borderRadius: 12,
-                    background: 'var(--gradient-wash-warm)',
-                    border: '1px solid var(--plou-orange)',
-                    fontSize: 12,
-                    color: 'var(--ink)',
-                  }}
-                >
-                  <span aria-hidden="true">⚠</span>
-                  {t('ai.attention.waiting')}
-                </p>
-              ) : null}
+                  {data?.needs_attention === true ? (
+                    <p
+                      data-testid="task-attention-notice"
+                      style={{
+                        margin: 0,
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        padding: '7px 11px',
+                        borderRadius: 12,
+                        background: 'var(--gradient-wash-warm)',
+                        border: '1px solid var(--plou-orange)',
+                        fontSize: 12,
+                        color: 'var(--ink)',
+                      }}
+                    >
+                      <span aria-hidden="true">⚠</span>
+                      {t('ai.attention.waiting')}
+                    </p>
+                  ) : null}
 
-              {(comments.data ?? []).length === 0 ? (
-                <EmptyState>
-                  {t(ia ? 'task.empty.aiConversation' : 'task.empty.comments')}
-                </EmptyState>
-              ) : (
-                (comments.data ?? []).map((comment) => (
-                  <div
-                    key={comment.id}
-                    data-testid={comment.agent_id === null ? undefined : 'task-ai-message'}
-                    style={{
-                      fontSize: 12.5,
-                      color: 'var(--ink)',
-                      ...(comment.agent_id === null
-                        ? {}
-                        : {
-                            padding: '7px 11px',
-                            borderRadius: 12,
-                            background: 'var(--gradient-wash-cool)',
-                          }),
-                    }}
-                  >
-                    <strong style={{ fontWeight: 700 }}>
-                      {comment.guest_name ??
-                        people.find((person) => person.id === comment.author_id)?.name ??
-                        ''}
-                    </strong>{' '}
-                    {comment.body}
+                  {(comments.data ?? []).length === 0 ? (
+                    <EmptyState>
+                      {t(ia ? 'task.empty.aiConversation' : 'task.empty.comments')}
+                    </EmptyState>
+                  ) : (
+                    (comments.data ?? []).map((comment) => (
+                      <div
+                        key={comment.id}
+                        data-testid={comment.agent_id === null ? undefined : 'task-ai-message'}
+                        style={{
+                          fontSize: 12.5,
+                          color: 'var(--ink)',
+                          ...(comment.agent_id === null
+                            ? {}
+                            : {
+                                padding: '7px 11px',
+                                borderRadius: 12,
+                                background: 'var(--gradient-wash-cool)',
+                              }),
+                        }}
+                      >
+                        <strong style={{ fontWeight: 700 }}>
+                          {comment.guest_name ??
+                            people.find((person) => person.id === comment.author_id)?.name ??
+                            ''}
+                        </strong>{' '}
+                        {comment.body}
+                      </div>
+                    ))
+                  )}
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <input
+                      className="plou-input"
+                      data-testid="task-new-comment"
+                      value={newComment}
+                      placeholder={t(ia ? 'task.aiReply' : 'task.newComment')}
+                      onChange={(event) => setNewComment(event.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="plou-btn plou-btn-primary"
+                      onClick={() => {
+                        if (newComment.trim() === '') return;
+                        void api
+                          .post(`/api/v1/tasks/${taskId}/comments`, { body: newComment.trim() })
+                          .then(() => {
+                            setNewComment((current) => (current === newComment ? '' : current));
+                            comments.reload();
+                            activity.reload();
+                            /**
+                             * **I la tasca**, perquè respondre li baixa la marca d'atenció i
+                             * l'avís es llegeix de la tasca. Sense això l'avís es quedava a la
+                             * pantalla amb la marca ja baixada: qui respon veuria que segueix
+                             * esperant-lo i tornaria a respondre.
+                             */
+                            task.reload();
+                            /**
+                             * I si el que s'acaba de respondre era una pregunta d'un agent,
+                             * **també ho ha de saber la barra**: el punt del commutador d'IA i
+                             * la targeta destacada són fora d'aquest modal, i deixar-los amb el
+                             * comptador vell diria que encara t'esperen quan ja no.
+                             */
+                            if (data?.needs_attention === true) onChanged();
+                          })
+                          .catch(reportFailure);
+                      }}
+                    >
+                      {t('task.send')}
+                    </button>
                   </div>
-                ))
-              )}
-              <div style={{ display: 'flex', gap: 8 }}>
-                <input
-                  className="plou-input"
-                  data-testid="task-new-comment"
-                  value={newComment}
-                  placeholder={t(ia ? 'task.aiReply' : 'task.newComment')}
-                  onChange={(event) => setNewComment(event.target.value)}
-                />
-                <button
-                  type="button"
-                  className="plou-btn plou-btn-primary"
-                  onClick={() => {
-                    if (newComment.trim() === '') return;
-                    void api
-                      .post(`/api/v1/tasks/${taskId}/comments`, { body: newComment.trim() })
-                      .then(() => {
-                        setNewComment('');
-                        comments.reload();
-                        activity.reload();
-                        /**
-                         * **I la tasca**, perquè respondre li baixa la marca d'atenció i
-                         * l'avís es llegeix de la tasca. Sense això l'avís es quedava a la
-                         * pantalla amb la marca ja baixada: qui respon veuria que segueix
-                         * esperant-lo i tornaria a respondre.
-                         */
-                        task.reload();
-                        /**
-                         * I si el que s'acaba de respondre era una pregunta d'un agent,
-                         * **també ho ha de saber la barra**: el punt del commutador d'IA i
-                         * la targeta destacada són fora d'aquest modal, i deixar-los amb el
-                         * comptador vell diria que encara t'esperen quan ja no.
-                         */
-                        if (data?.needs_attention === true) onChanged();
-                      });
-                  }}
-                >
-                  {t('task.send')}
-                </button>
-              </div>
-              {/*
+                  {/*
                 **El que adjuntis li arriba.** L'adjunt ja hi era just a sobre i el traspàs
                 el porta com a enllaç a recurs (docs/09 §4); el que faltava era dir-ho, que
                 és el que fa que algú l'hi enviï en comptes d'enganxar-hi una URL.
               */}
-              {ia ? (
-                <p style={{ margin: 0, fontSize: 11.5, color: 'var(--ink-faint)' }}>
-                  {t('ai.attention.attachHint')}
-                </p>
-              ) : null}
-            </section>
+                  {ia ? (
+                    <p style={{ margin: 0, fontSize: 11.5, color: 'var(--ink-faint)' }}>
+                      {t('ai.attention.attachHint')}
+                    </p>
+                  ) : null}
+                </section>
 
-            <section style={{ display: 'grid', gap: 6 }}>
-              {label(t('task.activity'))}
+                <section style={{ display: 'grid', gap: 6 }}>
+                  {label(t('task.activity'))}
 
-              {/*
+                  {/*
                 **Quan la va llegir l'agent**, que és la pregunta que l'historial no responia:
                 els verbs diuen què ha fet, i el silenci no distingeix «encara no ha tornat»
                 de «ho ha llegit i no hi ha res a fer». Les lectures no hi entren com a files
                 —un agent que consulta cada minut n'hi deixaria mil al dia— i per això va
                 aquí a sobre, com un fet de la tasca i no com un esdeveniment.
               */}
-              {data?.ai_last_read_at == null ? null : (
-                <p
-                  data-testid="task-ai-read-at"
-                  title={dateTime(getLocale(), new Date(data.ai_last_read_at))}
-                  style={{ margin: 0, fontSize: 11.5, color: 'var(--ink-faint)' }}
-                >
-                  {t('ai.readAt', {
-                    when: relativeTime(getLocale(), new Date(data.ai_last_read_at), new Date()),
-                  })}
-                </p>
-              )}
-              {(activity.data?.data ?? []).length === 0 ? (
-                <EmptyState>{t('task.empty.activity')}</EmptyState>
-              ) : (
-                <ActivityTimeline
-                  entries={(activity.data?.data ?? []).map((entry) => {
-                    const source =
-                      entry.source === 'federation'
-                        ? 'federation'
-                        : SOURCES.find((value) => value === entry.source);
-                    return {
-                      ...entry,
-                      actor_label: entry.actor_label ?? null,
-                      changes: entry.changes ?? null,
-                      channel: {
-                        label: t(`activity.source.${source ?? 'unknown'}`),
-                        origin: source === 'mcp' ? (entry.mcp_origin ?? null) : null,
-                      },
-                      ...executionActivity(entry, executions.data?.data ?? []),
-                    };
-                  })}
-                  filter={activityFilter}
-                  onFilterChange={setActivityFilter}
-                  labels={{
-                    filters: {
-                      all: t('activity.filter.all'),
-                      human: t('activity.filter.human'),
-                      ai: t('activity.filter.ai'),
-                    },
-                    verbs: Object.fromEntries(
-                      VERBS.map((verb) => [verb, t(`activity.verb.${verb}`)]),
-                    ),
-                    undo: t('activity.undo'),
-                  }}
-                  formatTime={(iso) => dateTime(getLocale(), new Date(iso))}
-                  onUndo={(id: string) => {
-                    void api.post(`/api/v1/activity/${id}/undo`).then(() => {
-                      activity.reload();
-                      task.reload();
-                      onChanged();
-                    });
-                  }}
-                />
-              )}
-            </section>
+                  {data?.ai_last_read_at == null ? null : (
+                    <p
+                      data-testid="task-ai-read-at"
+                      title={dateTime(getLocale(), new Date(data.ai_last_read_at))}
+                      style={{ margin: 0, fontSize: 11.5, color: 'var(--ink-faint)' }}
+                    >
+                      {t('ai.readAt', {
+                        when: relativeTime(getLocale(), new Date(data.ai_last_read_at), new Date()),
+                      })}
+                    </p>
+                  )}
+                  {(activity.data?.data ?? []).length === 0 ? (
+                    <EmptyState>{t('task.empty.activity')}</EmptyState>
+                  ) : (
+                    <ActivityTimeline
+                      entries={(activity.data?.data ?? []).map((entry) => {
+                        const source =
+                          entry.source === 'federation'
+                            ? 'federation'
+                            : SOURCES.find((value) => value === entry.source);
+                        return {
+                          ...entry,
+                          actor_label: entry.actor_label ?? null,
+                          changes: entry.changes ?? null,
+                          channel: {
+                            label: t(`activity.source.${source ?? 'unknown'}`),
+                            origin: source === 'mcp' ? (entry.mcp_origin ?? null) : null,
+                          },
+                          ...executionActivity(entry, executions.data?.data ?? []),
+                        };
+                      })}
+                      filter={activityFilter}
+                      onFilterChange={setActivityFilter}
+                      labels={{
+                        filters: {
+                          all: t('activity.filter.all'),
+                          human: t('activity.filter.human'),
+                          ai: t('activity.filter.ai'),
+                        },
+                        verbs: Object.fromEntries(
+                          VERBS.map((verb) => [verb, t(`activity.verb.${verb}`)]),
+                        ),
+                        undo: t('activity.undo'),
+                      }}
+                      formatTime={(iso) => dateTime(getLocale(), new Date(iso))}
+                      onUndo={(id: string) => {
+                        void api
+                          .post(`/api/v1/activity/${id}/undo`)
+                          .then(() => {
+                            activity.reload();
+                            task.reload();
+                            onChanged();
+                          })
+                          .catch(reportFailure);
+                      }}
+                    />
+                  )}
+                </section>
+              </>
+            )}
 
-            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 9 }}>
-              {/* Una tasca que encara no existeix no es pot compartir. */}
-              <button
-                type="button"
-                data-testid="task-share"
-                disabled={creating}
-                onClick={() => {
-                  if (taskId !== undefined) onShare(taskId);
-                }}
-                style={{
-                  border: 'none',
-                  background: 'transparent',
-                  font: 'inherit',
-                  fontSize: 12.5,
-                  cursor: 'pointer',
-                  color: 'var(--ink-soft)',
-                }}
-              >
-                {t('task.share')}
-              </button>
-              <span style={{ display: 'flex', gap: 9 }}>
+            <div className="task-editor-footer">
+              {actionError && (
+                <div role="alert" className="task-error">
+                  {actionError}{' '}
+                  <button
+                    type="button"
+                    className="plou-btn plou-btn-ghost"
+                    onClick={() => setActionError(null)}
+                  >
+                    {t('nav.close')}
+                  </button>
+                </div>
+              )}
+              {save.error && (
+                <div role="alert" className="task-error">
+                  {failureText(save.error)}
+                </div>
+              )}
+              <span className="task-editor-actions">
                 {/* Una tasca que encara no existeix no es pot esborrar. */}
                 {!creating && taskId !== undefined ? (
                   <button
                     type="button"
                     data-testid="task-delete"
+                    disabled={save.busy}
                     className="plou-btn plou-btn-ghost"
                     style={{ color: 'var(--danger-text)' }}
                     onClick={() => setDeleting(true)}
@@ -1409,6 +1490,7 @@ export function TaskModal({
                 <button
                   type="button"
                   data-testid="task-cancel"
+                  disabled={save.busy}
                   className="plou-btn plou-btn-ghost"
                   onClick={tryClose}
                 >
@@ -1428,113 +1510,35 @@ export function TaskModal({
           </>
         )}
 
-        {deleting ? (
-          <div
-            role="alertdialog"
-            data-testid="task-confirm-delete"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 12,
-              padding: '10px 14px',
-              borderRadius: 12,
-              background: 'var(--danger-bg)',
-              color: 'var(--danger-text)',
-              fontSize: 12.5,
-            }}
-          >
-            {/*
-              **Es diu què més se n'anirà.** "Segur?" a seques obliga a recordar de memòria
-              què penja d'aquesta tasca, i el que penja —subtasques i llistes— no es veu
-              tot des d'aquí.
-            */}
-            <span>{t('task.deleteConfirm', { title: draft?.title ?? '' })}</span>
-            <span style={{ display: 'flex', gap: 10 }}>
-              <button
-                type="button"
-                data-testid="task-delete-confirm"
-                disabled={remove.busy}
-                onClick={() => void remove.run()}
-                style={{
-                  border: 'none',
-                  background: 'transparent',
-                  font: 'inherit',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  color: 'inherit',
-                }}
-              >
-                {t('nav.delete')}
-              </button>
-              <button
-                type="button"
-                data-testid="task-delete-cancel"
-                onClick={() => setDeleting(false)}
-                style={{
-                  border: 'none',
-                  background: 'transparent',
-                  font: 'inherit',
-                  cursor: 'pointer',
-                  color: 'inherit',
-                }}
-              >
-                {t('nav.cancel')}
-              </button>
-            </span>
-          </div>
-        ) : null}
+        {deleting && (
+          <ConfirmationDialog
+            testId="task-confirm-delete"
+            cancelTestId="task-delete-cancel"
+            confirmTestId="task-delete-confirm"
+            title={t('nav.delete')}
+            prompt={t('task.deleteConfirm', { title: data?.title ?? '' })}
+            confirmLabel={t('nav.delete')}
+            onClose={() => setDeleting(false)}
+            onConfirm={remove}
+          />
+        )}
 
-        {confirming ? (
-          <div
-            role="alertdialog"
-            data-testid="task-confirm-close"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 12,
-              padding: '10px 14px',
-              borderRadius: 12,
-              background: 'var(--danger-bg)',
-              color: 'var(--danger-text)',
-              fontSize: 12.5,
+        {confirming && (
+          <ConfirmationDialog
+            testId="task-confirm-close"
+            cancelTestId="task-keep-editing"
+            confirmTestId="task-discard"
+            title={t('task.discardDraftTitle')}
+            prompt={t('task.discardDraftMessage')}
+            confirmLabel={t('task.discardDraft')}
+            onClose={() => {
+              setConfirming(false);
+              setOpenAfterDiscard(null);
             }}
-          >
-            <span>{t('error.generic')}</span>
-            <span style={{ display: 'flex', gap: 10 }}>
-              <button
-                type="button"
-                data-testid="task-discard"
-                onClick={onClose}
-                style={{
-                  border: 'none',
-                  background: 'transparent',
-                  font: 'inherit',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  color: 'inherit',
-                }}
-              >
-                {t('nav.close')}
-              </button>
-              <button
-                type="button"
-                onClick={() => setConfirming(false)}
-                style={{
-                  border: 'none',
-                  background: 'transparent',
-                  font: 'inherit',
-                  cursor: 'pointer',
-                  color: 'inherit',
-                }}
-              >
-                {t('nav.cancel')}
-              </button>
-            </span>
-          </div>
-        ) : null}
+            onConfirm={() => (openAfterDiscard === null ? onClose() : onOpenList(openAfterDiscard))}
+          />
+        )}
       </div>
-    </div>
+    </dialog>
   );
 }

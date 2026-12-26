@@ -7,9 +7,10 @@
  */
 
 import { useState } from 'react';
-import { t } from '@fem-ho/contracts';
+import { localDayBounds, t } from '@fem-ho/contracts';
 import { ShareDialog, type SharePermission } from '@fem-ho/design-system/femho';
-import { api } from '../app/api.js';
+import { useSessionData } from '../app/session.js';
+import { api, failureText } from '../app/api.js';
 import { useMutation } from '../app/useApi.js';
 
 export interface ShareTaskDialogProps {
@@ -18,6 +19,8 @@ export interface ShareTaskDialogProps {
 }
 
 export function ShareTaskDialog({ taskId, onClose }: ShareTaskDialogProps) {
+  const { profile } = useSessionData();
+  const [copied, setCopied] = useState<boolean | undefined>(undefined);
   const [permission, setPermission] = useState<SharePermission>('view');
   const [requireName, setRequireName] = useState(false);
   const [password, setPassword] = useState('');
@@ -32,11 +35,27 @@ export function ShareTaskDialog({ taskId, onClose }: ShareTaskDialogProps) {
       require_name: requireName,
       password: password === '' ? undefined : password,
       // Una data sense hora és tot el dia: es tanca al final, no al principi.
-      expires_at: expiresAt === '' ? null : `${expiresAt}T23:59:59.000Z`,
+      expires_at:
+        expiresAt === ''
+          ? null
+          : new Date(
+              Date.parse(localDayBounds(profile.timezone, expiresAt).endUTC) - 1,
+            ).toISOString(),
       max_views: maxViews === '' ? null : Number(maxViews),
     });
-    setUrl(result.url);
+    // Si la instància no té URL base configurada l'API retorna /s/…, inútil fora d'aquesta pestanya.
+    setUrl(new URL(result.url, window.location.origin).href);
   });
+
+  const copy = async () => {
+    if (url === undefined) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  };
 
   return (
     <ShareDialog
@@ -52,9 +71,9 @@ export function ShareTaskDialog({ taskId, onClose }: ShareTaskDialogProps) {
         expiresAt: t('share.expiresAt'),
         maxViews: t('share.maxViews'),
         requireName: t('share.requireName'),
-        onceWarning: t('tokens.onceWarning'),
+        onceWarning: t('share.onceWarning'),
         create: t('nav.create'),
-        copy: t('tokens.copy'),
+        copy: t(copied ? 'tokens.copied' : 'tokens.copy'),
         close: t('nav.close'),
       }}
       permission={permission}
@@ -69,11 +88,15 @@ export function ShareTaskDialog({ taskId, onClose }: ShareTaskDialogProps) {
       onMaxViewsChange={setMaxViews}
       createdUrl={url}
       busy={create.busy}
-      error={create.error?.message}
+      error={
+        create.error
+          ? failureText(create.error)
+          : copied === false
+            ? t('share.copyFailed')
+            : undefined
+      }
       onCreate={() => void create.run()}
-      onCopy={() => {
-        if (url !== undefined) void navigator.clipboard.writeText(url);
-      }}
+      onCopy={() => void copy()}
       onClose={onClose}
     />
   );

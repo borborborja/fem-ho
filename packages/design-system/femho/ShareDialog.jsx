@@ -31,6 +31,13 @@ export function ShareDialog({
   ...rest
 }) {
   const titleId = React.useId();
+  const ref = React.useRef(null);
+  React.useLayoutEffect(() => {
+    if (!open) return;
+    const element = ref.current;
+    element.showModal();
+    return () => element.close();
+  }, [open]);
   if (!open) return null;
 
   const field = (label, control) => (
@@ -53,19 +60,23 @@ export function ShareDialog({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
+    <dialog
+      ref={ref}
       aria-labelledby={titleId}
       data-testid="share-dialog"
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!busy) onClose?.();
+      }}
       style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 70,
-        display: 'grid',
-        placeItems: 'center',
-        padding: 20,
-        background: 'var(--scrim)',
+        padding: 0,
+        border: 'none',
+        borderRadius: 'var(--radius-card)',
+        background: 'var(--panel-bg)',
+        color: 'var(--ink)',
+        margin: 'auto',
+        maxHeight: '90dvh',
+        width: 'min(420px, calc(100vw - 32px))',
       }}
       {...rest}
     >
@@ -73,6 +84,8 @@ export function ShareDialog({
         style={{
           width: '100%',
           maxWidth: 420,
+          boxSizing: 'border-box',
+          gridTemplateColumns: 'minmax(0,1fr)',
           /**
            * `--panel-bg` i no `--card-bg`.
            *
@@ -122,7 +135,13 @@ export function ShareDialog({
               />,
             )}
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(min(150px, 100%), 1fr))',
+                gap: 12,
+              }}
+            >
               {field(
                 labels.expiresAt,
                 <input
@@ -184,6 +203,7 @@ export function ShareDialog({
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 9 }}>
           <button
             type="button"
+            disabled={busy}
             onClick={onClose}
             className="plou-btn plou-btn-ghost"
             data-testid="share-close"
@@ -212,6 +232,6 @@ export function ShareDialog({
           )}
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }

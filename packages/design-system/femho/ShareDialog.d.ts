@@ -19,7 +19,7 @@ export interface ShareDialogLabels {
   close: string;
 }
 
-export interface ShareDialogProps extends Omit<HTMLAttributes<HTMLDivElement>, 'onCopy'> {
+export interface ShareDialogProps extends Omit<HTMLAttributes<HTMLDialogElement>, 'onCopy'> {
   open: boolean;
   labels: ShareDialogLabels;
   permission?: SharePermission | undefined;
