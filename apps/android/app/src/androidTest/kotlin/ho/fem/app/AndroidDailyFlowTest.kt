@@ -8,6 +8,7 @@ import android.os.ParcelFileDescriptor
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -572,7 +573,12 @@ class AndroidDailyFlowTest {
         val list = tag("task-list-$id")
         val item = hasContentDescription("Check or uncheck “Check the workspace”")
         val toggle = compose.onNode(item, useUnmergedTree = true)
-        compose.waitUntil(15_000) { list.isDisplayed() && toggle.isDisplayed() }
+        val sheet = tag("task-detail")
+        compose.waitUntil(15_000) {
+            list.isDisplayed() && toggle.isDisplayed() &&
+                list.fetchSemanticsNode().boundsInRoot.top < sheet.fetchSemanticsNode().boundsInRoot.center.y
+        }
+        compose.onNode(hasText("Publish the changelog"), useUnmergedTree = true).assertIsDisplayed()
         toggle.assertIsOff().performClick()
         compose.waitUntil(15_000) {
             compose.onAllNodes(item and isOn(), useUnmergedTree = true).fetchSemanticsNodes().size == 1

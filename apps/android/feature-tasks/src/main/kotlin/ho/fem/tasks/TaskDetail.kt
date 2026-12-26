@@ -13,8 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -26,8 +25,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -38,7 +36,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.testTag
+import kotlinx.coroutines.launch
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -246,7 +247,9 @@ fun TaskDetail(
         onSave = { onSave(edits, modeEdit) },
         onClose = ::close,
         modifier = modifier,
-    ) {
+    ) { scroll ->
+        val scope = rememberCoroutineScope()
+        var reachedList by rememberSaveable(task.id, focusChecklistId) { mutableStateOf(false) }
         OutlinedTextField(
             value = title,
             onValueChange = { edit("title", it, task.title) },
@@ -622,18 +625,19 @@ fun TaskDetail(
             EmptyState(labels.emptyChecklists)
         } else {
             checklists.forEach { checklist ->
-                val target = remember(checklist.id) { BringIntoViewRequester() }
-                LaunchedEffect(checklist.id, focusChecklistId) {
-                    if (focusChecklistId == checklist.id) {
-                        withFrameNanos { }
-                        target.bringIntoView()
+                // Desplacem la capçalera a la part superior una sola vegada. Fer visible
+                // només el primer ítem el deixava al peu, amb la resta de la llista amagada.
+                val anchor = if (focusChecklistId == checklist.id && !reachedList) {
+                    Modifier.onGloballyPositioned { row ->
+                        if (!reachedList && scroll.viewportSize > 0) {
+                            reachedList = true
+                            val top = row.positionInParent().y.toInt()
+                            scope.launch { scroll.scrollTo((top - scroll.viewportSize / 6).coerceAtLeast(0)) }
+                        }
                     }
-                }
-                // Portem a la vista també el primer element, perquè el títol no quedi arran del peu.
-                val anchor = Modifier.bringIntoViewRequester(target)
+                } else Modifier
                 Row(
-                    modifier = Modifier.fillMaxWidth()
-                        .then(if (checklist.items.isEmpty()) anchor else Modifier)
+                    modifier = Modifier.fillMaxWidth().then(anchor)
                         .testTag("task-list-${checklist.id}"),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -647,11 +651,10 @@ fun TaskDetail(
                     )
                     checklistAction(checklist)
                 }
-                checklist.items.forEachIndexed { index, item ->
+                checklist.items.forEach { item ->
                     ChecklistRow(
                         text = item.text,
                         done = item.done,
-                        modifier = if (index == 0) anchor else Modifier,
                         toggleLabel = labels.subtaskToggle.replace("{text}", item.text),
                         onToggle = { onToggleItem(item.id, !item.done) },
                     )
@@ -898,7 +901,7 @@ private fun TaskDetailLayout(
     onSave: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier,
-    content: @Composable () -> Unit,
+    content: @Composable (ScrollState) -> Unit,
 ) {
     val scroll = key(taskId) { rememberScrollState() }
     Column(
@@ -944,7 +947,7 @@ private fun TaskDetailLayout(
                 .testTag("task-detail-content"),
             verticalArrangement = Arrangement.spacedBy(FemhoSize.columnGap),
         ) {
-            content()
+            content(scroll)
         }
     }
 }
