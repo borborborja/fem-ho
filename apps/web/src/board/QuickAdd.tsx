@@ -11,6 +11,7 @@ import { foldQuickAdd, parseQuickAdd, revertToken, t, type QuickAddToken } from 
 import { QuickAddInput } from '@fem-ho/design-system/femho';
 
 import type { EntryContext } from './useQuickAddContext.js';
+import { useQuickAddDrafts } from './useQuickAddDrafts.js';
 
 export interface QuickAddProps {
   context: EntryContext;
@@ -57,24 +58,6 @@ function openSigil(text: string): { sigil: '#' | '@' | '$'; query: string; start
   return { sigil: match[1] as '#' | '@' | '$', query, start: match.index };
 }
 
-function loadDraft(key: string | undefined): string {
-  try {
-    return key === undefined ? '' : (localStorage.getItem(key) ?? '');
-  } catch {
-    return '';
-  }
-}
-
-function storeDraft(key: string | undefined, text: string): void {
-  if (key === undefined) return;
-  try {
-    if (text === '') localStorage.removeItem(key);
-    else localStorage.setItem(key, text);
-  } catch {
-    // Si el navegador bloqueja l'emmagatzematge, el camp continua funcionant en memòria.
-  }
-}
-
 export function QuickAdd({
   context,
   columnLabel,
@@ -82,15 +65,8 @@ export function QuickAdd({
   draftStorageKey,
   onCreate,
 }: QuickAddProps) {
-  const [text, setText] = useState(() => loadDraft(draftStorageKey));
-  const [pickedScope, setPickedScope] = useState<string | null>(null);
-  const revision = useRef(0);
-  const edit = (next: string): void => {
-    revision.current += 1;
-    setPickedScope(null);
-    storeDraft(draftStorageKey, next);
-    setText(next);
-  };
+  const { text, pickedScope, setPickedScope, edit, sendDraft, waiting, recover } =
+    useQuickAddDrafts(draftStorageKey);
   const [active, setActive] = useState(0);
   const [submitted, setSubmitted] = useState(false);
   /** L'última creació no ha arribat al servidor i el text ha tornat al camp. */
@@ -221,8 +197,6 @@ export function QuickAdd({
       inputRef.current?.focus();
       return;
     }
-    const escrit = text;
-    const submitting = revision.current;
     const resultat = onCreate({
       title: value.title,
       scopeId,
@@ -233,28 +207,18 @@ export function QuickAdd({
     });
 
     // El camp es buida i MANTÉ EL FOCUS, per poder-ne encadenar (docs/02 §4).
-    setText('');
-    setPickedScope(null);
+    const draft = sendDraft(scopeId);
     setSubmitted(false);
     setFallada(false);
     inputRef.current?.focus();
 
     // L'esborrany en disc espera la resposta o que la cua hagi acabat d'escriure'l.
-    void Promise.resolve(resultat).then(
-      () => {
-        if (revision.current === submitting && loadDraft(draftStorageKey) === escrit)
-          storeDraft(draftStorageKey, '');
-      },
-      (error: unknown) => {
-        const needsType = context.recoverType?.(error) === true;
-        // Un gest de captura tardà no pot trepitjar el text que ja s'està escrivint.
-        if (revision.current !== submitting) return;
-        setText(escrit);
-        setPickedScope(scopeId);
-        setSubmitted(needsType);
-        setFallada(!needsType);
-      },
-    );
+    void Promise.resolve(resultat).then(draft.saved, (error: unknown) => {
+      const needsType = context.recoverType?.(error) === true;
+      if (!draft.restore()) return;
+      setSubmitted(needsType);
+      setFallada(!needsType);
+    });
   };
 
   const submit = (): void => {
@@ -362,6 +326,30 @@ export function QuickAdd({
         onSuggestionKeyDown={handleSuggestionKey}
         onSuggestionPick={(suggestion) => pick(suggestion as Suggestion)}
       />
+
+      {waiting.length > 0 && (
+        <div role="status" style={{ display: 'grid', gap: 4, minWidth: 0 }}>
+          <span style={{ color: 'var(--ink-soft)' }}>{t('board.quickAdd.unsent')}</span>
+          {waiting.map((draft, index) => (
+            <button
+              type="button"
+              key={index}
+              className="plou-btn plou-btn-ghost"
+              style={{ textAlign: 'start', whiteSpace: 'normal', overflowWrap: 'anywhere' }}
+              data-testid="quick-add-recover"
+              onClick={() => {
+                recover(index);
+                setSubmitted(false);
+                setFallada(false);
+                setDismissed(true);
+                inputRef.current?.focus();
+              }}
+            >
+              {t(text ? 'board.quickAdd.swap' : 'board.quickAdd.recover', { text: draft.text })}
+            </button>
+          ))}
+        </div>
+      )}
 
       {types.length > 0 && (
         <div data-testid="quick-add-types" style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>

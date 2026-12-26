@@ -149,8 +149,11 @@
     <string name="board_quickadd_placeholder_person">+ Añadir a {column}… @Persona</string>
     <string name="board_quickadd_placeholder_plain">+ Añadir a {column}…</string>
     <string name="board_quickadd_placeholder_scope">+ Añadir a {column}… #Ámbito</string>
+    <string name="board_quickadd_recover">Recupera «{text}»</string>
     <string name="board_quickadd_revert">Devolver «{label}» a texto</string>
     <string name="board_quickadd_scoperequired">Elige un ámbito o escribe su nombre, por ejemplo #{scope}.</string>
+    <string name="board_quickadd_swap">Intercambia el borrador actual con «{text}»</string>
+    <string name="board_quickadd_unsent">Hay tareas pendientes de crear.</string>
     <string name="calendar_addonday">Añadir una tarea este día</string>
     <string name="calendar_day">Diario</string>
     <string name="calendar_empty_day">Sin eventos ni tareas este día.</string>

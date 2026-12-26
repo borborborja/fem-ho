@@ -149,8 +149,11 @@
     <string name="board_quickadd_placeholder_person">+ Afegir a {column}… @Persona</string>
     <string name="board_quickadd_placeholder_plain">+ Afegir a {column}…</string>
     <string name="board_quickadd_placeholder_scope">+ Afegir a {column}… #Àmbit</string>
+    <string name="board_quickadd_recover">Recupera «{text}»</string>
     <string name="board_quickadd_revert">Tornar «{label}» a text</string>
     <string name="board_quickadd_scoperequired">Tria un àmbit o escriu-ne el nom, com ara #{scope}.</string>
+    <string name="board_quickadd_swap">Intercanvia l’esborrany actual amb «{text}»</string>
+    <string name="board_quickadd_unsent">Hi ha tasques pendents de crear.</string>
     <string name="calendar_addonday">Afegir una tasca aquest dia</string>
     <string name="calendar_day">Diari</string>
     <string name="calendar_empty_day">Sense esdeveniments ni tasques aquest dia.</string>

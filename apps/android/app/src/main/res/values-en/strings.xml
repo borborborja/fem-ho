@@ -149,8 +149,11 @@
     <string name="board_quickadd_placeholder_person">+ Add to {column}… @Person</string>
     <string name="board_quickadd_placeholder_plain">+ Add to {column}…</string>
     <string name="board_quickadd_placeholder_scope">+ Add to {column}… #Scope</string>
+    <string name="board_quickadd_recover">Recover “{text}”</string>
     <string name="board_quickadd_revert">Turn “{label}” back into text</string>
     <string name="board_quickadd_scoperequired">Choose a scope or type its name, for example #{scope}.</string>
+    <string name="board_quickadd_swap">Swap the current draft with “{text}”</string>
+    <string name="board_quickadd_unsent">Some tasks haven’t been created yet.</string>
     <string name="calendar_addonday">Add a task on this day</string>
     <string name="calendar_day">Day</string>
     <string name="calendar_empty_day">No events or tasks on this day.</string>
