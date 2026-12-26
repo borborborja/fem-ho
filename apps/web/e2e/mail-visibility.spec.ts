@@ -232,3 +232,20 @@ test("l'ull diu on és cada cosa, i el mateix per a totes les menes", async ({ p
     await expect(cites.first()).toHaveAttribute('aria-pressed', /true|false/);
   }
 });
+
+test('el correu de la vista diària obre la fitxa i actualitza també la bústia', async ({
+  page,
+}) => {
+  await enter(page);
+  const { id, day } = await sembra(page, 'Biblioteca');
+  await page.goto(`/calendar?date=${day}&view=day`);
+  const item = page.getByTestId(`day-item-mail:${id}`);
+  await expect(item).toHaveAttribute('data-muted', 'true');
+  await item.click();
+  const sheet = page.getByTestId('event-sheet');
+  await expect(sheet).toContainText('secretaria@escola.test');
+  await sheet.getByTestId('event-sheet-toggle').click();
+  await expect(sheet).toHaveCount(0);
+  await expect(item).not.toHaveAttribute('data-muted', 'true');
+  await expect(page.getByTestId(`inbox-mail-${id}`)).toHaveCSS('border-left-style', 'solid');
+});

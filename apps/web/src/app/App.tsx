@@ -581,6 +581,7 @@ function AppShell() {
             />
           ) : route.path === '/dashboard' ? (
             <DashboardScreen
+              reloadKey={reloadKey}
               onOpenTask={setOpenTask}
               onNewTask={() =>
                 setNewTask({
@@ -595,20 +596,28 @@ function AppShell() {
             />
           ) : view === 'calendar' ? (
             <CalendarScreen
+              projectIds={projectIds}
+              reloadKey={reloadKey}
               activeScopeIds={activeScopeIds}
               onOpenTask={setOpenTask}
               onNewTask={(dueDate) =>
-                setNewTask({ status: 'inbox', forAi: false, dueDate, scopeIds: activeScopeIds })
+                setNewTask({
+                  status: 'inbox',
+                  forAi: false,
+                  dueDate,
+                  scopeIds: activeScopeIds,
+                  projectIds,
+                })
               }
             />
           ) : (
             <BoardScreen
-              key={reloadKey}
+              reloadKey={reloadKey}
               activeScopeIds={activeScopeIds}
               projectIds={projectIds}
               onOpenTask={setOpenTask}
-              onNewTask={(status, forAi) =>
-                setNewTask({ status, forAi, scopeIds: activeScopeIds, projectIds })
+              onNewTask={(status, forAi, dueDate) =>
+                setNewTask({ status, forAi, dueDate, scopeIds: activeScopeIds, projectIds })
               }
               aiBoard={aiBoard}
               flip={flip}

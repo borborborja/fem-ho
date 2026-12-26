@@ -197,6 +197,11 @@ export function QuickAdd({
    * ja no existia**.
    */
   const crear = (scopeId: string): void => {
+    if (!parsed.title) {
+      setSubmitted(true);
+      inputRef.current?.focus();
+      return;
+    }
     const escrit = text;
     const submitting = revision.current;
     const resultat = onCreate({
@@ -236,17 +241,21 @@ export function QuickAdd({
     crear(parsed.scopeId);
   };
 
+  // El tauler general demana un àmbit explícit fins i tot si només n'hi ha un.
+  const candidates =
+    context.activeScopeIds.length === 0
+      ? context.scopes
+      : context.scopes.filter((scope) => context.activeScopeIds.includes(scope.id));
   const errorMessage = fallada
     ? // No ha arribat al servidor: el text ha tornat i cal dir per què hi ha tornat.
       t('board.quickAdd.failed')
-    : submitted && parsed.error === 'scope-required'
-      ? t('board.quickAdd.scopeRequired', {
-          scopes: context.scopes
-            .filter((scope) => context.activeScopeIds.includes(scope.id))
-            .map((scope) => scope.name)
-            .join(', #'),
-        })
-      : undefined;
+    : submitted && !parsed.title
+      ? t('task.titleRequired')
+      : submitted && parsed.error === 'scope-required'
+        ? t('board.quickAdd.scopeRequired', {
+            scopes: candidates.map((scope) => scope.name).join(', #'),
+          })
+        : undefined;
 
   const chips = parsed.tokens.map((token: QuickAddToken) => ({
     kind: token.kind,
@@ -267,7 +276,7 @@ export function QuickAdd({
    * Amb dos àmbits actius sí que cal dir-ne un, i llavors el sigil és la manera ràpida.
    */
   const placeholder =
-    context.activeScopeIds.length > 1
+    context.activeScopeIds.length !== 1
       ? t('board.quickAdd.placeholder.scope', { column: columnLabel })
       : context.people.length > 1
         ? t('board.quickAdd.placeholder.person', { column: columnLabel })
@@ -285,9 +294,7 @@ export function QuickAdd({
     // **Només quan el que falta és l'àmbit.** Si el que ha passat és que la crida ha
     // fallat, oferir els àmbits diria que has triat malament quan el que passa és que no
     // hi ha xarxa.
-    submitted && parsed.error === 'scope-required'
-      ? context.scopes.filter((scope) => context.activeScopeIds.includes(scope.id))
-      : [];
+    submitted && parsed.title && parsed.error === 'scope-required' ? candidates : [];
 
   return (
     <div style={{ display: 'grid', gap: 6, minWidth: 0 }}>

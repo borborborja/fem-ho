@@ -12,6 +12,7 @@
  * navegador seria una manera de perdre de vista el que t'has apuntat.
  */
 
+import { revealDay } from './calendar-day.js';
 import { expect, test, type Page } from '@playwright/test';
 import { enterAsNew, token } from './entrar.js';
 
@@ -165,7 +166,7 @@ test('la bústia també té calendari, i sense límit de futur', async ({ page }
 
   await boto.click();
   // Un dia d'aquí a una setmana es pot triar: mirar endavant és el sentit de la bústia.
-  const futur = page.locator(`[data-testid="day-${iso(7)}"]`);
+  const futur = await revealDay(page, iso(7));
   await expect(futur).toBeEnabled();
   await futur.click();
 
@@ -180,8 +181,36 @@ test('i enrere també, que és on es mira què hi havia', async ({ page }) => {
   await page.goto(`/board?scopes=${scope}`);
 
   await page.locator('[data-testid="inbox-day-pick"]').click();
-  await page.locator(`[data-testid="day-${iso(-3)}"]`).click();
+  await (await revealDay(page, iso(-3))).click();
 
   await expect(page.locator('[data-testid="inbox-day-today"]')).toBeVisible();
   await expect(page.locator('[data-testid="inbox-rail"]')).toContainText('Sense dia');
+});
+
+test('la bústia conserva el dia mentre crees i edites, i el selector torna al mateix lloc', async ({
+  page,
+}) => {
+  await enterAsNew(page, { ...MEU, email: 'navegacio-dia@example.com' });
+  const scope = await escenari(page);
+  await page.goto(`/board?scopes=${scope}`);
+  const picker = page.getByTestId('inbox-day-pick');
+  await picker.click();
+  const day = iso(7);
+  await (await revealDay(page, day)).click();
+  const field = page.getByTestId('quick-add-inbox').getByRole('combobox');
+  await field.fill('Portar el llibre');
+  await field.press('Enter');
+  const rail = page.getByTestId('inbox-rail');
+  await rail.getByText('Portar el llibre').click();
+  await expect(page.getByTestId('task-due-date')).toHaveValue(day);
+  await page.getByTestId('task-title').fill('Portar els llibres');
+  await page.getByTestId('task-save').click();
+  await expect(rail).toContainText('Portar els llibres');
+  await picker.click();
+  await expect(page.getByTestId(`day-${day}`)).toHaveAttribute('data-selected', 'true');
+  await page.keyboard.press('Escape');
+  await expect(picker).toBeFocused();
+  await page.getByTestId('inbox-day-today').click();
+  await expect(rail).toContainText("D'avui");
+  await expect(rail).not.toContainText('Portar els llibres');
 });

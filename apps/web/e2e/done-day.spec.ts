@@ -7,6 +7,7 @@
  * no era buida. El mini-calendari s'obria i triar-hi un dia no feia res.
  */
 
+import { revealDay } from './calendar-day.js';
 import { expect, test, type Page } from '@playwright/test';
 import { enterAsNew, token } from './entrar.js';
 
@@ -73,7 +74,7 @@ test('ensenya el dia que mires i no tot l’històric', async ({ page }) => {
 
   // I anant a ahir, cap de les dues: es va fer una altra cosa.
   await page.locator('[data-testid="done-calendar"]').click();
-  await page.locator(`[data-testid="day-${iso(-1)}"]`).click();
+  await (await revealDay(page, iso(-1))).click();
 
   await expect(fet).not.toContainText("D'avui");
   await expect(fet).toContainText('Cap tasca feta');
@@ -112,7 +113,7 @@ test('i des d’un altre dia es pot tornar a avui', async ({ page }) => {
   await expect(fet).toContainText("D'avui", { timeout: 10_000 });
 
   await page.locator('[data-testid="done-calendar"]').click();
-  await page.locator(`[data-testid="day-${iso(-2)}"]`).click();
+  await (await revealDay(page, iso(-2))).click();
 
   // Mirant un altre dia, «Netejar» i «Tot avui» no hi són: totes dues parlen d'avui.
   await expect(page.locator('[data-testid="done-clear"]')).toHaveCount(0);
@@ -134,13 +135,13 @@ test('no es pot anar a un dia futur', async ({ page }) => {
   await page.goto('/');
   await page.locator('[data-testid="done-calendar"]').click();
 
-  const dema = page.locator(`[data-testid="day-${iso(1)}"]`);
+  const dema = await revealDay(page, iso(1));
   await expect(dema).toBeVisible({ timeout: 10_000 });
   await expect(dema).toBeDisabled();
   await expect(dema).toHaveAttribute('data-beyond', 'true');
 
   // I avui sí que es pot triar: el límit és inclusiu.
-  await expect(page.locator(`[data-testid="day-${iso(0)}"]`)).toBeEnabled();
+  await expect(await revealDay(page, iso(0))).toBeEnabled();
 });
 
 test('una tasca importada a Fet apareix en el seu dia de finalització', async ({ page }) => {
@@ -170,7 +171,7 @@ test('una tasca importada a Fet apareix en el seu dia de finalització', async (
   await expect(done).toBeVisible();
   await expect(done).not.toContainText('Dossier importat');
   await page.getByTestId('done-calendar').click();
-  await page.getByTestId(`day-${previous}`).click();
+  await (await revealDay(page, previous)).click();
   await expect(done).toContainText('Dossier importat');
 });
 

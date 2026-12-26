@@ -648,7 +648,17 @@ export function DayView({ label, items, emptyLabel, onSelectItem, onAdd, addLabe
             {/* D'on ve, ja feta: el design system no sap de menes de font ni de catàlegs. */}
             {item.icon}
             <CalendarScope name={item.scopeName} />
-            <span style={{ flex: 1, fontSize: 14, fontWeight: 600 }}>{item.title}</span>
+            <span
+              style={{
+                flex: 1,
+                minWidth: 0,
+                overflowWrap: 'anywhere',
+                fontSize: 14,
+                fontWeight: 600,
+              }}
+            >
+              {item.title}
+            </span>
             {item.time ? (
               <span style={{ fontSize: 12, color: 'var(--ink-soft)' }}>{item.time}</span>
             ) : null}

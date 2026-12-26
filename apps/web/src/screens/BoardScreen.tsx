@@ -30,6 +30,7 @@ import { useToasts } from '../app/toasts.js';
 import { Chips } from '../app/Chips.js';
 import { useRouter } from '../app/router.js';
 import { useSessionData, useSession } from '../app/session.js';
+import { projectFilter } from '../app/project-filter.js';
 import { useApi } from '../app/useApi.js';
 import type { Board, CalendarTaskSuggestion, Inbox, Task } from '../app/types.js';
 import { KanbanBoard, type BoardTask } from '../board/KanbanBoard.js';
@@ -52,12 +53,13 @@ import {
 } from '../board/useCalendarSuggestions.js';
 
 export interface BoardScreenProps {
+  reloadKey: number;
   activeScopeIds: string[];
   /** Els projectes que es veuen. **Buit vol dir tots** (docs/02 §2). */
   projectIds: string[];
   onOpenTask: (id: string) => void;
   /** Obre l'edició completa per a una tasca NOVA en aquesta columna. */
-  onNewTask: (status: TaskStatus, forAi: boolean) => void;
+  onNewTask: (status: TaskStatus, forAi: boolean, dueDate: string | null) => void;
   /** El kanban de la IA. Les columnes són les mateixes; el que canvia és què hi surt. */
   aiBoard?: boolean;
   flip?: { transform: string; transition: string } | undefined;
@@ -191,6 +193,7 @@ function MailboxSwitch({
 }
 
 export function BoardScreen({
+  reloadKey,
   activeScopeIds,
   projectIds,
   onOpenTask,
@@ -225,7 +228,7 @@ export function BoardScreen({
     return `/api/v1/board?${query.toString()}`;
   }, [activeScopeIds]);
 
-  const board = useBoardQuery<Board>(path);
+  const board = useBoardQuery<Board>(path, reloadKey);
   const doing = board.data?.columns
     .find((column) => column.status === 'doing')
     ?.groups.some((group) => group.tasks.length > 0);
@@ -315,7 +318,7 @@ export function BoardScreen({
     return `/api/v1/inbox?${query.toString()}`;
   }, [day, today, activeScopeIds, mailbox]);
 
-  const inbox = useBoardQuery<Inbox>(inboxPath);
+  const inbox = useBoardQuery<Inbox>(inboxPath, reloadKey);
   const allTasks = useMemo(() => {
     const base = board.data?.columns.flatMap((column) =>
       column.groups.flatMap((group) => group.tasks),
@@ -427,13 +430,8 @@ export function BoardScreen({
     [people],
   );
 
-  const projectVisible = useCallback(
-    ({ scope_id, project_id }: { scope_id: string; project_id?: string | null | undefined }) => {
-      const scopeIsFiltered = projects.some(
-        (project) => project.scope_id === scope_id && projectIds.includes(project.id),
-      );
-      return !scopeIsFiltered || (project_id != null && projectIds.includes(project_id));
-    },
+  const { visible: projectVisible, defaultFor } = useMemo(
+    () => projectFilter(projects, projectIds),
     [projects, projectIds],
   );
 
@@ -737,6 +735,9 @@ export function BoardScreen({
     }
   };
 
+  // En avançar feina a la bústia, el dia que mires és el de la nova tasca.
+  // Avui mantenim la captura ràpida sense data.
+  const dueForColumn = (status: TaskStatus) => (status === 'inbox' && day !== today ? day : null);
   const create = async (
     input: {
       title: string;
@@ -759,7 +760,8 @@ export function BoardScreen({
     const payload = {
       id: uuidv7(),
       scope_id: input.scopeId,
-      project_id: input.projectId ?? undefined,
+      project_id: input.projectId ?? defaultFor(input.scopeId),
+      due_date: dueForColumn(status) ?? undefined,
       title: input.title,
       status,
       position: generatePosition(last, null),
@@ -954,7 +956,7 @@ export function BoardScreen({
             <button
               type="button"
               data-testid={`ai-new-task-${status}`}
-              onClick={() => onNewTask(status, true)}
+              onClick={() => onNewTask(status, true, dueForColumn(status))}
               style={{
                 marginTop: 10,
                 display: 'flex',
@@ -987,7 +989,7 @@ export function BoardScreen({
               onCreate={(task) => create(task, status)}
               // Des del tauler de la IA, el formulari s'obre ja amb els camps d'IA
               // desplegats: és l'únic peu que hi queda i seria absurd que no ho fes.
-              onFullEdit={() => onNewTask(status, aiBoard)}
+              onFullEdit={() => onNewTask(status, aiBoard, dueForColumn(status))}
             />
           )
         }
