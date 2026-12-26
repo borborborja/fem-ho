@@ -976,6 +976,8 @@
   "sync.applyMyChange": "Volver a aplicar mi cambio",
   "sync.keepServer": "Conservar la versión del servidor",
   "sync.discardChange": "Descartar este cambio",
+  "sync.discardLocalTask": "Descartar la tarea local",
+  "sync.discardLocalTaskConfirm": "¿Descartar «{title}» y sus cambios pendientes? Esta tarea aún no se ha creado en el servidor.",
   "sync.conflict": "Esta tarea ha cambiado en los dos lados. ¿Qué versión quieres?",
   "sync.goOffline": "Desconecta",
   "sync.goOnline": "Reconecta",

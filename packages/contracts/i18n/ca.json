@@ -985,6 +985,8 @@
   "sync.applyMyChange": "Torna a aplicar el meu canvi",
   "sync.keepServer": "Conserva la versió del servidor",
   "sync.discardChange": "Descarta aquest canvi",
+  "sync.discardLocalTask": "Descarta la tasca local",
+  "sync.discardLocalTaskConfirm": "Vols descartar «{title}» i els seus canvis pendents? Aquesta tasca encara no s’ha creat al servidor.",
   "sync.conflict": "Aquesta tasca s'ha canviat als dos costats. Quina versió vols?",
   "sync.goOffline": "Desconnecta",
   "sync.goOnline": "Reconnecta",

@@ -1145,6 +1145,8 @@
     <string name="sync_complete">Mark as done</string>
     <string name="sync_conflict">This task changed on both sides. Which version do you want?</string>
     <string name="sync_discardchange">Discard this change</string>
+    <string name="sync_discardlocaltask">Discard local task</string>
+    <string name="sync_discardlocaltaskconfirm">Discard “{title}” and its pending changes? This task hasn’t been created on the server yet.</string>
     <string name="sync_gooffline">Disconnect</string>
     <string name="sync_goonline">Reconnect</string>
     <string name="sync_issuestitle">Changes to review</string>

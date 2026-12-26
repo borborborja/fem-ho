@@ -2142,7 +2142,7 @@ class AppViewModel(private val container: Container) : ViewModel() {
 
     // La captura ràpida també ha de funcionar abans d'obrir els ajustos.
     // Una sola consulta d'àmbits evita un viatge de xarxa per cada xip.
-    private fun loadTaskContext() {
+    fun loadTaskContext() {
         val account = activeAccount ?: return
         val repository = container.repository(account)
         sessionScope.launch { runCatching { repository.refreshTaskTypes() } }
@@ -2737,10 +2737,10 @@ class AppViewModel(private val container: Container) : ViewModel() {
         }
     }
 
-    fun resolveSyncIssue(opId: String, keepLocal: Boolean) {
+    fun resolveSyncIssue(opId: String, keepLocal: Boolean, taskTypeId: String?) {
         val account = activeAccount ?: return
         sessionScope.launch {
-            localChange(account) { resolveSyncIssue(opId, keepLocal) }
+            localChange(account) { resolveSyncIssue(opId, keepLocal, taskTypeId) }
         }
     }
 

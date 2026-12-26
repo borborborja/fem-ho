@@ -1145,6 +1145,8 @@
     <string name="sync_complete">Márcala</string>
     <string name="sync_conflict">Esta tarea ha cambiado en los dos lados. ¿Qué versión quieres?</string>
     <string name="sync_discardchange">Descartar este cambio</string>
+    <string name="sync_discardlocaltask">Descartar la tarea local</string>
+    <string name="sync_discardlocaltaskconfirm">¿Descartar «{title}» y sus cambios pendientes? Esta tarea aún no se ha creado en el servidor.</string>
     <string name="sync_gooffline">Desconecta</string>
     <string name="sync_goonline">Reconecta</string>
     <string name="sync_issuestitle">Cambios pendientes de revisar</string>

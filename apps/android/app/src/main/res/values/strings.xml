@@ -1145,6 +1145,8 @@
     <string name="sync_complete">Fes-la</string>
     <string name="sync_conflict">Aquesta tasca s\'ha canviat als dos costats. Quina versió vols?</string>
     <string name="sync_discardchange">Descarta aquest canvi</string>
+    <string name="sync_discardlocaltask">Descarta la tasca local</string>
+    <string name="sync_discardlocaltaskconfirm">Vols descartar «{title}» i els seus canvis pendents? Aquesta tasca encara no s’ha creat al servidor.</string>
     <string name="sync_gooffline">Desconnecta</string>
     <string name="sync_goonline">Reconnecta</string>
     <string name="sync_issuestitle">Canvis pendents de revisar</string>

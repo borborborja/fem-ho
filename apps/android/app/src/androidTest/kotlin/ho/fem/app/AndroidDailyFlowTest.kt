@@ -186,6 +186,7 @@ class AndroidDailyFlowTest {
         tag("board-list-inbox").performScrollToIndex(0)
         waitForText("Remote title")
         waitForServer(base, scope, token)
+        recoverRejectedCreation(control, scope, token)
 
         tag("open-settings").performClick()
         verifyProjectManagement(scope)
@@ -769,6 +770,32 @@ class AndroidDailyFlowTest {
         ).use { it.readBytes() }
         val connectivity = target.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         compose.waitUntil(15_000) { (connectivity.activeNetwork == null) == offline }
+    }
+
+    private fun recoverRejectedCreation(base: String, scope: String, token: String) {
+        val container = (target.applicationContext as FemhoApplication).container
+        val repository = container.repository(requireNotNull(container.account()))
+        // Una versió anterior podia encuar l'alta abans de saber que la tipologia
+        // era obligatòria. La resposta i el segon enviament passen pel servidor real.
+        val title = "Recovered local task"
+        val id = runBlocking {
+            repository.createTask(scope, title, null).also { repository.flush() }
+        }
+        tag("sync-issues").performClick()
+        val type = "sync-task-type-${argument("requiredTypeId")}"
+        tag(type).assertIsDisplayed()
+        tag("sync-keep-local").assertIsNotEnabled()
+        tag("sync-keep-server").performScrollTo().performClick()
+        tag("sync-confirm-discard").assertIsDisplayed()
+        tag("sync-cancel-discard").performScrollTo().performClick()
+        tag(type).performScrollTo().performClick()
+        tag("sync-keep-local", enabled = true).performScrollTo().performClick()
+        compose.waitUntil(25_000) {
+            val tasks = request(base, "/api/v1/tasks?scope_id=$scope", token = token).getJSONArray("data")
+            val saved = (0 until tasks.length()).map(tasks::getJSONObject).filter { it.getString("title") == title }
+            saved.singleOrNull()?.let { it.getString("id") == id && it.optString("task_type_id") == argument("requiredTypeId") } == true
+        }
+        compose.waitUntil(15_000) { compose.onAllNodes(hasTestTag("sync-issues")).fetchSemanticsNodes().isEmpty() }
     }
 
     private fun waitForServer(base: String, scope: String, token: String) {

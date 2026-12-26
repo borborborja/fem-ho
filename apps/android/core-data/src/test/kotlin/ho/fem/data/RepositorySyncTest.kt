@@ -229,6 +229,43 @@ class RepositorySyncTest {
     }
 
     @Test
+    fun `una alta rebutjada admet només la tipologia del seu àmbit i conserva els canvis posteriors`() = runBlocking {
+        val queue = mutableListOf<OutboxEntity>()
+        val local = mutableMapOf<String, TaskEntity>()
+        val repo = repository(
+            queue, { error("Sense xarxa") }, mutableListOf(), tasks = local,
+            cachedTypes = mutableListOf(
+                TaskTypeEntity("visit", "work", "Visita", null, null),
+                TaskTypeEntity("other", "home", "Altres", null, null),
+            ),
+        )
+        val id = repo.createTask("work", "Pendent", "project")
+        val first = queue.single().copy(state = "rejected")
+        queue[0] = first
+        repo.editTask(id, mapOf("title" to "Pendent revisada"))
+        val edit = queue.last()
+        val issue = repo.syncIssues.first().single()
+        assertEquals(RejectedCreation("work", null), issue.rejectedCreation)
+        assertFailsWith<IllegalArgumentException> { repo.resolveSyncIssue(first.opId, true, "other") }
+        assertFailsWith<IllegalArgumentException> { repo.resolveSyncIssue(first.opId, false, "visit") }
+        assertEquals(listOf(first, edit), queue)
+
+        repo.resolveSyncIssue(first.opId, true, "visit")
+        val retry = queue.first()
+        assertTrue(retry.opId != first.opId)
+        assertEquals("pending", retry.state)
+        assertEquals(id, retry.entityId)
+        val fields = Json.parseToJsonElement(retry.payload).jsonObject
+        assertEquals("visit", fields.getValue("task_type_id").jsonPrimitive.content)
+        assertEquals(Json.parseToJsonElement(first.payload).jsonObject.toMap(), fields - "task_type_id")
+        assertEquals(listOf(retry, edit), queue)
+        val current = local.getValue(id).toDomain()
+        assertEquals("visit", current.taskTypeId)
+        assertEquals("Pendent revisada", current.title)
+        assertTrue(repo.syncIssues.first().isEmpty())
+    }
+
+    @Test
     fun `el límit a Fent es conserva a la cua i aplica el valor canònic del rebut`() = runBlocking {
         val requests = mutableListOf<String>()
         val bodies = mutableListOf<String>()

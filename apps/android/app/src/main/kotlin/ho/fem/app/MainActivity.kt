@@ -85,8 +85,10 @@ import ho.fem.model.CalendarTaskSuggestion
 import ho.fem.model.Project
 import ho.fem.model.ProjectSelection
 import ho.fem.model.Scope
+import ho.fem.model.ScopeSettings
 import ho.fem.model.Task
 import ho.fem.model.TaskStatus
+import ho.fem.model.TaskType
 import ho.fem.model.UserProfile
 import ho.fem.calendar.CalendarLabels
 import ho.fem.calendar.AgendaEntry
@@ -1061,7 +1063,7 @@ private fun BoardHost(
     val scopes by model.scopes.collectAsStateWithLifecycle()
     val pending by model.pending.collectAsStateWithLifecycle()
     val syncIssues by model.syncIssues.collectAsStateWithLifecycle()
-    var showSyncIssues by rememberSaveable { mutableStateOf(false) }
+    var showSyncIssues by rememberSaveable(syncIssues.isEmpty()) { mutableStateOf(false) }
     val projects by model.projects.collectAsStateWithLifecycle()
     val people by model.people.collectAsStateWithLifecycle()
     val taskTypes by model.taskTypes.collectAsStateWithLifecycle()
@@ -1274,14 +1276,20 @@ private fun BoardHost(
         )
         if (syncIssues.isNotEmpty()) {
             androidx.compose.material3.TextButton(
-                onClick = { showSyncIssues = true },
+                onClick = {
+                    // L'àmbit pot haver canviat les regles mentre no hi havia connexió.
+                    if (syncIssues.any { it.rejectedCreation != null }) model.loadTaskContext()
+                    showSyncIssues = true
+                },
                 modifier = Modifier.testTag("sync-issues"),
             ) {
                 Text(stringResource(R.string.sync_reviewchanges).replace("{count}", syncIssues.size.toString()))
             }
         }
         if (showSyncIssues && syncIssues.isNotEmpty()) {
-            SyncIssuesDialog(syncIssues, model::resolveSyncIssue) { showSyncIssues = false }
+            SyncIssuesDialog(
+                syncIssues, scopeSettings, taskTypes, model::loadTaskContext, model::resolveSyncIssue,
+            ) { showSyncIssues = false }
         }
 
         val lockNoticeContext = androidx.compose.ui.platform.LocalContext.current
@@ -1510,7 +1518,10 @@ private fun BoardHost(
 @Composable
 private fun SyncIssuesDialog(
     issues: List<ho.fem.data.SyncIssue>,
-    onResolve: (String, Boolean) -> Unit,
+    scopeSettings: Map<String, ScopeSettings>,
+    taskTypes: List<TaskType>,
+    onReload: () -> Unit,
+    onResolve: (String, Boolean, String?) -> Unit,
     onClose: () -> Unit,
 ) {
     androidx.compose.material3.AlertDialog(
@@ -1533,22 +1544,7 @@ private fun SyncIssuesDialog(
                                     if (issue.kind == "conflict") R.string.sync_conflict else R.string.sync_rejected,
                                 ),
                             )
-                            if (issue.canKeepLocal) {
-                                androidx.compose.material3.TextButton(
-                                    onClick = { onResolve(issue.opId, true) },
-                                    modifier = Modifier.testTag("sync-keep-local"),
-                                ) { Text(stringResource(R.string.sync_applymychange)) }
-                            }
-                            androidx.compose.material3.TextButton(
-                                onClick = { onResolve(issue.opId, false) },
-                                modifier = Modifier.testTag("sync-keep-server"),
-                            ) {
-                                Text(
-                                    stringResource(
-                                        if (issue.canKeepLocal) R.string.sync_keepserver else R.string.sync_discardchange,
-                                    ),
-                                )
-                            }
+                            SyncIssueActions(issue, scopeSettings, taskTypes, onReload, onResolve)
                         }
                     }
                 }
@@ -1560,6 +1556,81 @@ private fun SyncIssuesDialog(
             }
         },
     )
+}
+
+@Composable
+private fun SyncIssueActions(
+    issue: ho.fem.data.SyncIssue,
+    scopeSettings: Map<String, ScopeSettings>,
+    taskTypes: List<TaskType>,
+    onReload: () -> Unit,
+    onResolve: (String, Boolean, String?) -> Unit,
+) {
+    val creation = issue.rejectedCreation
+    val scope = creation?.let { scopeSettings[it.scopeId] }
+    val types = taskTypes.filter { it.scopeId == creation?.scopeId }
+    val needsType = scope?.taskTypesEnabled == true && scope.taskTypeRequired &&
+        types.none { it.id == creation?.taskTypeId }
+    var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    val typeId = types.firstOrNull { it.id == selected && needsType }?.id
+    var discarding by rememberSaveable { mutableStateOf(false) }
+
+    if (discarding) {
+        Text(
+            stringResource(R.string.sync_discardlocaltaskconfirm)
+                .replace("{title}", issue.title ?: stringResource(R.string.sync_unknownoperation)),
+        )
+        androidx.compose.material3.TextButton(
+            onClick = { onResolve(issue.opId, false, null) },
+            modifier = Modifier.testTag("sync-confirm-discard"),
+        ) { Text(stringResource(R.string.sync_discardlocaltask)) }
+        androidx.compose.material3.TextButton(
+            onClick = { discarding = false },
+            modifier = Modifier.testTag("sync-cancel-discard"),
+        ) { Text(stringResource(R.string.nav_cancel)) }
+        return
+    }
+    if (issue.canKeepLocal) {
+        if (needsType) {
+            if (types.isEmpty()) {
+                Text(stringResource(R.string.task_typeunavailable))
+                androidx.compose.material3.TextButton(onClick = onReload) {
+                    Text(stringResource(R.string.nav_retry))
+                }
+            } else {
+                Text(stringResource(R.string.task_tasktype))
+                types.forEach { type ->
+                    androidx.compose.material3.FilterChip(
+                        selected = type.id == typeId,
+                        onClick = { selected = type.id },
+                        label = { Text(type.name) },
+                        modifier = Modifier.testTag("sync-task-type-${type.id}"),
+                    )
+                }
+            }
+        }
+        androidx.compose.material3.TextButton(
+            enabled = !needsType || typeId != null,
+            onClick = { onResolve(issue.opId, true, typeId) },
+            modifier = Modifier.testTag("sync-keep-local"),
+        ) { Text(stringResource(R.string.sync_applymychange)) }
+    }
+    androidx.compose.material3.TextButton(
+        onClick = {
+            if (creation != null) discarding = true else onResolve(issue.opId, false, null)
+        },
+        modifier = Modifier.testTag("sync-keep-server"),
+    ) {
+        Text(
+            stringResource(
+                when {
+                    creation != null -> R.string.sync_discardlocaltask
+                    issue.canKeepLocal -> R.string.sync_keepserver
+                    else -> R.string.sync_discardchange
+                },
+            ),
+        )
+    }
 }
 
 @Composable

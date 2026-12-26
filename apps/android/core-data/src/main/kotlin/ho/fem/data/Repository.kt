@@ -87,7 +87,16 @@ data class SyncIssue(
     val serverPayload: String?,
     val canKeepLocal: Boolean,
     val dependentCount: Int,
+    val rejectedCreation: RejectedCreation? = null,
 )
+
+data class RejectedCreation(val scopeId: String, val taskTypeId: String?)
+
+private fun OutboxEntity.rejectedCreation(): RejectedCreation? {
+    if (entity != "task" || op != "create" || state != "rejected") return null
+    val fields = objectFrom(payload)
+    return RejectedCreation(fields.string("scope_id") ?: return null, fields.string("task_type_id"))
+}
 
 private val storedJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
@@ -164,6 +173,7 @@ class Repository(
                 canKeepLocal = it.state != "revoked" &&
                     it.serverEntity?.let { value -> objectFrom(value)["deleted_at"] in listOf(null, JsonNull) } != false,
                 dependentCount = dependenciesToDiscard(it, queue).size - 1,
+                rejectedCreation = it.rejectedCreation(),
             )
         }
     }
@@ -927,7 +937,7 @@ class Repository(
      * El servidor recorda el resultat d'un op_id. Només la decisió explícita de
      * conservar un canvi rebutjat crea una operació nova.
      */
-    suspend fun resolveSyncIssue(opId: String, keepLocal: Boolean) = flushLock.withLock {
+    suspend fun resolveSyncIssue(opId: String, keepLocal: Boolean, taskTypeId: String? = null) = flushLock.withLock {
         val issue = dao.operation(opId) ?: return@withLock
         if (issue.state == "pending") return@withLock
         require(!keepLocal || issue.state != "revoked")
@@ -948,7 +958,22 @@ class Repository(
             val serverSubtask = issue.serverEntity?.let(::objectFrom)?.takeIf {
                 issue.entity == "subtask" && it.string("id") == issue.entityId && it.string("task_id") == taskId
             }
-            val replacement = if (keepLocal) issue.retryOn(canonical, serverSubtask) else null
+            // Una tasca creada sense connexió pot haver quedat sense una tipologia
+            // ara obligatòria. Cal corregir l'alta mateixa: un PATCH posterior
+            // quedaria bloquejat darrere de l'operació que el servidor rebutja.
+            val correctedTask = taskTypeId?.let { typeId ->
+                require(keepLocal)
+                val scope = requireNotNull(issue.rejectedCreation()).scopeId
+                require(dao.taskTypes().first().any { it.id == typeId && it.scopeId == scope })
+                val local = requireNotNull(dao.taskRow(issue.entityId))
+                require(local.scopeId == scope)
+                val laterEdit = queue.any {
+                    it.entity == "task" && it.entityId == issue.entityId && it.op == "update" &&
+                        "task_type_id" in objectFrom(it.payload)
+                }
+                if (laterEdit) local else local.toDomain().copy(taskTypeId = typeId).toEntity(local.deleted)
+            }
+            val replacement = if (keepLocal) issue.retryOn(canonical, serverSubtask, taskTypeId) else null
             val discarded = if (keepLocal) emptyList() else dependenciesToDiscard(issue, queue)
             val projected = canonical?.let { server ->
                 queue.filter { it.entity == "task" && it.entityId == server.id && it.opId !in discarded }
@@ -973,7 +998,7 @@ class Repository(
                 issue.opId.takeIf { replacement != null },
                 replacement,
                 if (replaceTask) taskId else null,
-                projected ?: syncedSubtask?.second,
+                projected ?: correctedTask ?: syncedSubtask?.second,
                 syncedSubtask?.first,
             )
         }
@@ -1523,8 +1548,9 @@ private fun OutboxEntity.requestBody(): String = buildJsonObject {
     })))
 }.toString()
 
-private fun OutboxEntity.retryOn(task: Task?, subtask: JsonObject?): OutboxEntity {
+private fun OutboxEntity.retryOn(task: Task?, subtask: JsonObject?, taskTypeId: String?): OutboxEntity {
     val changes = objectFrom(payload).toMutableMap()
+    if (taskTypeId != null) changes["task_type_id"] = JsonPrimitive(taskTypeId)
     if (entity == "task" && op == "move" && task != null) {
         changes["from_status"] = JsonPrimitive(task.status.name.lowercase())
         changes["occurred_at"] = JsonPrimitive(Instant.now().toString())

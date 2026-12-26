@@ -977,6 +977,8 @@
   "sync.applyMyChange": "Apply my change again",
   "sync.keepServer": "Keep the server version",
   "sync.discardChange": "Discard this change",
+  "sync.discardLocalTask": "Discard local task",
+  "sync.discardLocalTaskConfirm": "Discard “{title}” and its pending changes? This task hasn’t been created on the server yet.",
   "sync.conflict": "This task changed on both sides. Which version do you want?",
   "sync.goOffline": "Disconnect",
   "sync.goOnline": "Reconnect",
