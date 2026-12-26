@@ -72,9 +72,14 @@ cronometratge. Definicions, filtres, permisos i exportació a [reporting.md](rep
 
 **Un àmbit sense projectes no porta botonet.** I un àmbit del qual no s'ha triat res vol dir *tots els seus*: no hi ha manera de dir "cap projecte", que no voldria dir res.
 
-**5. Botó `+`** — cercle de 38px. Obre un menú amb dues opcions: **"+ Nou projecte"** i **"+ Nova llista de tasques"**. Totes dues porten a Ajustos, que és on es crea l'estructura: els projectes viuen amb els àmbits, agrupats per àmbit.
+**5. Botó `+`**. Nou projecte o Nou client obre la pestanya corresponent
+d'Ajustos amb el focus al camp de l'àmbit triat. La pestanya es conserva a
+l'URL. Esborrar un projecte requereix confirmació i conserva les tasques.
 
-> El brief demana reanomenar "llista de tasques" a **"llista de tasques senzilles"** (línia 45). Al menú, per espai, "+ Nova llista"; al diàleg, el títol complet.
+**Nova llista** permet triar una tasca existent o crear la tasca i la llista
+en una sola operació. En el segon cas comparteixen el nom i es pot indicar
+el projecte i la tipologia. Des de la fitxa d'una tasca ja es coneix la
+destinació. En acabar s'obre la llista.
 
 **6. Botó de llistes pinejades** — *no és al prototip; el brief el demana (línia 45).* A la dreta del switch. Cercle de 38px amb icona de xinxeta i una pastilla amb el recompte si n'hi ha. Obre un desplegable amb les llistes pinejades de l'usuari, cadascuna amb el nom i **com va** ("3 de 7 fets").
 
@@ -156,15 +161,22 @@ Camp de text al peu de cada columna: `+ Afegir a {columna}… #Àmbit @Persona`.
 
 `Enter` crea la tasca **sense obrir cap modal**. El camp es buida i manté el focus, per poder-ne encadenar.
 
-Parseig (v1, només sigils — D12):
+El parser compartit amb Android reconeix aquests elements.
 
-- `#Àmbit` encamina a l'àmbit. `#Àmbit/Projecte` encamina també al projecte.
-- `@Persona` assigna.
-- La resta és el títol, amb els espais sobrants col·lapsats.
+- `#Àmbit` tria l'àmbit i `#Àmbit/Projecte` també el projecte.
+- `@Persona` assigna la tasca. Una adreça de correu o un URL es conserva al títol.
+- `$Tipus` tria una tipologia de l'àmbit. Si és obligatòria i falta, es pot triar sense perdre el text.
+- `!ia` i `!ia:delegada` demanen delegació. `!ia:ajuda` demana ajuda. Una variant desconeguda es conserva al títol.
 
-**Autocompletat**: en escriure `#` o `@` apareix un desplegable ancorat al cursor. Fletxes per navegar, `Enter` o `Tab` per triar, `Escape` per tancar. És un `combobox` accessible amb `aria-activedescendant`.
+Si hi ha exactament un projecte seleccionat dins de l'àmbit de destinació,
+es proposa per a la tasca nova. Un projecte explícit té prioritat. Cap
+selecció en un àmbit deixa visibles totes les seves tasques, també les que
+no tenen projecte.
 
-**Xip reversible**: quan una part es reconeix, es pinta com a pastilla dins del camp. Clicar-la la torna a text pla. Sense això, un parser agressiu és una trampa — és el mecanisme amb què Todoist se'l pot permetre.
+Amb `#`, `@` o `$`, les fletxes recorren els suggeriments. `Enter` o `Tab`
+accepten el ressaltat i `Escape` tanca la llista sense canviar el text.
+Els xips reconeguts es poden tornar a editar. Si una creació falla quan ja
+s'està escrivint la següent, es conserven els dos esborranys.
 
 **Si hi ha més d'un àmbit actiu i no s'ha escrit `#`**, no es crea res: es mostra "Indica l'àmbit amb #Personal, #Feina o #Família" en `var(--danger-text)` a 11px. Amb un sol àmbit actiu, s'agafa aquell.
 
@@ -203,7 +215,14 @@ Graella de dues columnes: calendari flexible i rail de 340px. **La posició del 
 
 ### Capçalera
 
-`SegmentedControl` amb Mensual / Setmanal / Diari (~260px). A la dreta, cercles de 30px amb les inicials de cada persona, per ensenyar o amagar els seus esdeveniments. Actiu amb `var(--ghost-bg)`, inactiu transparent i `var(--ink-faint)`.
+El selector de mes, setmana o dia canvia el pas de les fletxes de navegació.
+En passar a un mes més curt s'ajusta el dia al darrer que existeix. El botó
+Avui recupera la data actual. El dia i la vista es conserven a l'URL.
+
+Les tasques obren la fitxa. En obrir una cita o un correu se'n poden llegir
+els detalls, convertir-lo en tasca i canviar-ne la presència a la bústia.
+En convertir-lo es conserva el dia i es respecten la tipologia obligatòria i
+el projecte triat dins del seu àmbit.
 
 ### Mensual
 
@@ -247,7 +266,9 @@ Arrossegar una tasca de "Sense dia" a un dia li posa `due_date`. Arrossegar-la a
 
 Una llista pinejada s'obre **des del menú de la xinxeta** de la barra superior, i llavors el kanban desapareix i es mostra la llista simple (brief línia 45). Al menú, cada llista porta el nom i **com va** —"3 de 7 fets"—: amb quatre pinejades, els noms sols obliguen a entrar a cadascuna per saber quina té feina pendent.
 
-Columna única de màxim 720px, centrada. Títol de la llista, i sota la tasca d'origen com a molla de pa clicable.
+La capçalera permet tornar a la tasca d'origen, canviar el nom de la llista,
+pinejar-la, despinejar-la i compartir-la per separat. Els ítems es poden
+afegir, reanomenar, marcar i esborrar amb confirmació.
 
 Cada ítem: casella rodona de 22px i el text. Sense pastilles, sense assignats, sense dates — els ítems no en tenen (P1).
 
@@ -395,7 +416,12 @@ Cal respectar `env(safe-area-inset-*)`.
 | `Escape` | Tanca menú, modal o cancel·la arrossegament |
 | `?` | Ajuda de dreceres |
 
-No s'activen mentre el focus és en un camp de text.
+Les dreceres de lletra sola s'ignoren mentre s'escriu. `Cmd/Ctrl+K` també
+funciona dins d'un camp. A la fitxa de tasca, `Cmd/Ctrl+Enter` desa els
+canvis. Si se surt amb canvis sense desar, es demana confirmació.
+
+La cerca i la paleta descarten les respostes de consultes anteriors. La
+cerca permet carregar més pàgines i tornar a provar la petició si falla.
 
 ---
 

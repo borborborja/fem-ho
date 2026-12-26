@@ -36,6 +36,8 @@ import ho.fem.model.PomodoroSnapshot
 import ho.fem.model.PomodoroStatus
 import ho.fem.model.PomodoroTimer
 import ho.fem.model.Project
+import ho.fem.model.ProjectSelection
+import ho.fem.model.CalendarDate
 import ho.fem.model.QuickAddResult
 import ho.fem.model.Scope
 import ho.fem.model.ScopeSettings
@@ -225,10 +227,6 @@ class AppViewModel(private val container: Container) : ViewModel() {
     private val _openActivity = MutableStateFlow<List<ho.fem.model.ActivityEntry>>(emptyList())
     val openActivity: StateFlow<List<ho.fem.model.ActivityEntry>> = _openActivity.asStateFlow()
 
-    /** Els enllaços compartits de la tasca oberta, per revocar-los. */
-    private val _openShares = MutableStateFlow<List<ho.fem.model.ShareSummary>>(emptyList())
-    val openShares: StateFlow<List<ho.fem.model.ShareSummary>> = _openShares.asStateFlow()
-
     /** Els adjunts de la tasca oberta. */
     private val _openAttachments = MutableStateFlow<List<ho.fem.model.Attachment>>(emptyList())
     val openAttachments: StateFlow<List<ho.fem.model.Attachment>> = _openAttachments.asStateFlow()
@@ -240,15 +238,6 @@ class AppViewModel(private val container: Container) : ViewModel() {
     fun consumeAttachmentError() {
         _attachmentError.value = null
     }
-
-    /** Totes les shares, per a la pestanya Compartits. */
-    private val _allShares = MutableStateFlow<List<ho.fem.model.ShareSummary>>(emptyList())
-    val allShares: StateFlow<List<ho.fem.model.ShareSummary>> = _allShares.asStateFlow()
-
-    /** Els accessos de cada share (pseudònim i última visita), per la pestanya. */
-    private val _shareAccesses = MutableStateFlow<Map<String, List<ho.fem.model.ShareAccess>>>(emptyMap())
-    val shareAccesses: StateFlow<Map<String, List<ho.fem.model.ShareAccess>>> =
-        _shareAccesses.asStateFlow()
 
     /** El preview d'un convit d'àmbit que es mira (deep link femho://join/{token}). */
     private val _joinPreview = MutableStateFlow<ho.fem.model.JoinPreview?>(null)
@@ -266,30 +255,6 @@ class AppViewModel(private val container: Container) : ViewModel() {
         _joinPreview.value = null
         _joinError.value = null
         _joinDone.value = false
-    }
-
-    /** Carrega totes les shares i els seus accessos, per a la pestanya Compartits. */
-    fun loadAllShares() {
-        val sessionAccount = activeAccount ?: return
-        sessionScope.launch {
-            runCatching { container.api(sessionAccount).shares() }
-                .onSuccess { shares ->
-                    _allShares.value = shares
-                    shares.forEach { share ->
-                        runCatching { container.api(sessionAccount).shareAccesses(share.id) }
-                            .onSuccess { _shareAccesses.value = _shareAccesses.value + (share.id to it) }
-                    }
-                }
-        }
-    }
-
-    /** Revoca una share des de la pestanya Compartits. DELETE /shares/{id}. */
-    fun revokeShare(shareId: String) {
-        val sessionAccount = activeAccount ?: return
-        sessionScope.launch {
-            runCatching { container.api(sessionAccount).revokeShare(shareId) }
-                .onSuccess { loadAllShares() }
-        }
     }
 
     /** El preview d'un convit d'àmbit, per mirar-lo abans d'acceptar. */
@@ -328,12 +293,17 @@ class AppViewModel(private val container: Container) : ViewModel() {
         }
     }
 
-    /** L'URL acabat de crear: es mostra una sola vegada, i després es descarta. */
-    private val _createdShareUrl = MutableStateFlow<String?>(null)
-    val createdShareUrl: StateFlow<String?> = _createdShareUrl.asStateFlow()
+    data class TaskShareState(
+        val busy: Boolean = false,
+        val failed: Boolean = false,
+        val url: String? = null,
+        val shareId: String? = null,
+    )
+    private val _taskShare = MutableStateFlow(TaskShareState())
+    val taskShare: StateFlow<TaskShareState> = _taskShare.asStateFlow()
 
-    fun consumeCreatedShareUrl() {
-        _createdShareUrl.value = null
+    fun clearTaskShare() {
+        if (!_taskShare.value.busy) _taskShare.value = TaskShareState()
     }
 
     // ------------------------------------------------------------------ Dashboard
@@ -390,31 +360,49 @@ class AppViewModel(private val container: Container) : ViewModel() {
 
     // ------------------------------------------------------------------ Cerca
 
-    private val _searchResults = MutableStateFlow<List<Task>>(emptyList())
-    val searchResults: StateFlow<List<Task>> = _searchResults.asStateFlow()
+    data class SearchState(
+        val query: String = "",
+        val results: List<Task> = emptyList(),
+        val cursor: String? = null,
+        val loading: Boolean = false,
+        val failed: Boolean = false,
+    )
 
-    private val _searchLoading = MutableStateFlow(false)
-    val searchLoading: StateFlow<Boolean> = _searchLoading.asStateFlow()
+    private var searchJob: Job? = null
+    private val _search = MutableStateFlow(SearchState())
+    val searchState = _search.asStateFlow()
 
-    /**
-     * Cerca de tasques, amb el mateix límit que la web (8).
-     *
-     * El debounce viu a la pantalla (250ms), com a la web: aquí només es demana quan la
-     * pantalla ja ha decidit que toca. `q` ja arriba retallada i amb mínim 2 caràcters.
-     */
-    fun search(q: String) {
+    fun search(query: String, more: Boolean = false) {
         val sessionAccount = activeAccount ?: return
-        sessionScope.launch {
-            _searchLoading.value = true
-            runCatching { container.api(sessionAccount).search(q, 8) }
-                .onSuccess { _searchResults.value = it.data }
-                .onFailure { _searchResults.value = emptyList() }
-            _searchLoading.value = false
+        val previous = _search.value
+        if (more && (previous.query != query || previous.loading || previous.cursor == null)) return
+        searchJob?.cancel()
+        val start = if (more) previous else SearchState(query = query)
+        _search.value = start.copy(loading = query.length >= 2, failed = false)
+        if (query.length < 2) return
+        searchJob = sessionScope.launch {
+            if (!more) kotlinx.coroutines.delay(250)
+            // El client de xarxa pot acabar després d'una cancel·lació. Només la
+            // consulta vigent pot publicar resultats o l'error d'una pàgina.
+            val result = runCatching { container.api(sessionAccount).search(query, 30, start.cursor) }
+            currentCoroutineContext().ensureActive()
+            _search.value = result.fold(
+                onSuccess = { page ->
+                    SearchState(
+                        query = query,
+                        results = (start.results + page.data).distinctBy { it.id },
+                        cursor = page.nextCursor,
+                    )
+                },
+                onFailure = { start.copy(loading = false, failed = true) },
+            )
         }
     }
 
     fun clearSearch() {
-        _searchResults.value = emptyList()
+        searchJob?.cancel()
+        searchJob = null
+        _search.value = SearchState()
     }
 
     // ------------------------------------------------------------------ Admin
@@ -508,6 +496,9 @@ class AppViewModel(private val container: Container) : ViewModel() {
     private val _activeProjects = MutableStateFlow<List<String>>(emptyList())
     val activeProjects: StateFlow<List<String>> = _activeProjects.asStateFlow()
 
+    private val pinnedMutex = Mutex()
+    private val _openChecklistId = MutableStateFlow<String?>(null)
+    val openChecklistId = _openChecklistId.asStateFlow()
     private val _pinned = MutableStateFlow<List<Checklist>>(emptyList())
     val pinned: StateFlow<List<Checklist>> = _pinned.asStateFlow()
 
@@ -517,6 +508,8 @@ class AppViewModel(private val container: Container) : ViewModel() {
     private var openTaskJob: Job? = null
     private var openNotificationJob: Job? = null
     private var scopeModeJob: Job? = null
+    // Una lectura que va començar abans del PATCH no pot desfer una preferència acabada de desar.
+    private val profileMutex = Mutex()
     private var profileLoadJob: Job? = null
     private var pomodoroLoadJob: Job? = null
     private var calendarSuggestionsLoadJob: Job? = null
@@ -584,15 +577,12 @@ class AppViewModel(private val container: Container) : ViewModel() {
         _mailRules.value = emptyList()
         _openComments.value = emptyList()
         _openActivity.value = emptyList()
-        _openShares.value = emptyList()
         _openAttachments.value = emptyList()
         _attachmentError.value = null
-        _allShares.value = emptyList()
-        _shareAccesses.value = emptyMap()
         _joinPreview.value = null
         _joinError.value = null
         _joinDone.value = false
-        _createdShareUrl.value = null
+        _taskShare.value = TaskShareState()
         _dashboard.value = ho.fem.model.DashboardView()
         _createdToken.value = null
         calendarLoad?.cancel()
@@ -602,11 +592,11 @@ class AppViewModel(private val container: Container) : ViewModel() {
         _openTask.value = null
         _taskSaveError.value = false
         _taskSaving.value = false
-        _searchResults.value = emptyList()
-        _searchLoading.value = false
+        clearSearch()
         _adminUsers.value = emptyList()
         _adminInviteUrl.value = null
         _adminError.value = null
+        _openChecklistId.value = null
         _openTaskLists.value = TaskLists()
         _activeProjects.value = emptyList()
         _pinned.value = emptyList()
@@ -838,8 +828,13 @@ class AppViewModel(private val container: Container) : ViewModel() {
             _profileTimezone.value = cachedTimezone ?: defaultTimezone
             cachedLocale?.let { applyProfileLocale(it) }
             val api = container.api(sessionAccount)
-            val settings = runCatching { api.settings() }.getOrNull() ?: return@launch
-            settings.profile?.let { showAccountProfile(sessionAccount, it) }
+            val settings = profileMutex.withLock {
+                val result = runCatching { api.settings() }.getOrNull() ?: return@launch
+                if (activeAccount != sessionAccount) return@launch
+                _gravatarEnabled.value = result.settings.gravatar
+                result.profile?.let { showAccountProfile(sessionAccount, it) }
+                result
+            }
             val mode = settings.settings.scopeMode
             if (mode != null) {
                 container.settings.setScopeMode(mode)
@@ -1008,13 +1003,19 @@ class AppViewModel(private val container: Container) : ViewModel() {
 
     fun refresh() {
         val sessionAccount = activeAccount ?: return
+        loadTaskContext()
         loadAgents()
         loadProfile()
         sessionScope.launch {
             runCatching { container.repository(sessionAccount).refresh(emptyList(), null) }
             runCatching { ActivityNotifications.sync(container, sessionAccount) }
         }
-        sessionScope.launch { runCatching { container.api(sessionAccount).pinnedChecklists() }.onSuccess { _pinned.value = it } }
+        sessionScope.launch {
+            pinnedMutex.withLock {
+                val lists = runCatching { container.api(sessionAccount).pinnedChecklists() }.getOrNull()
+                if (lists != null && activeAccount == sessionAccount) _pinned.value = lists
+            }
+        }
     }
 
     suspend fun refreshForegroundTaskBoard() {
@@ -1074,17 +1075,29 @@ class AppViewModel(private val container: Container) : ViewModel() {
      * nivells i la pren el servidor**, i endevinar-la aquí voldria dir una segona
      * implementació de la mateixa regla.
      */
-    fun setEventInInbox(event: InboxEvent, visible: Boolean?, request: CalendarRequest) {
+    fun setEventInInbox(
+        calendarId: String,
+        uid: String,
+        recurrenceId: String?,
+        visible: Boolean,
+        request: CalendarRequest,
+    ) {
         val sessionAccount = activeAccount ?: return
         sessionScope.launch {
             val api = container.api(sessionAccount)
             val result = runCatching {
-                api.setEventInInbox(event.calendarId, event.uid, event.recurrenceId, visible)
+                api.setEventInInbox(calendarId, uid, recurrenceId, visible)
             }
             ensureActive()
             if (_calendar.value.request != request) return@launch
-            if (result.isSuccess) loadCalendar(request)
-            else _calendar.value = _calendar.value.copy(failed = true)
+            result.fold(
+                onSuccess = { mark ->
+                    // Una tasca vinculada té prioritat sobre l'ull. El servidor és qui ho sap.
+                    if (visible && !mark.inInbox) _actionError.value = R.string.inbox_alreadyconverted
+                    loadCalendar(request)
+                },
+                onFailure = { _actionError.value = R.string.calendarsuggestions_saveerror },
+            )
         }
     }
 
@@ -1095,8 +1108,9 @@ class AppViewModel(private val container: Container) : ViewModel() {
      * reescriure seria demanar-li que copiés una cosa que té al davant. La cita marxa de
      * la bústia sola, perquè ara hi ha una tasca viva que hi apunta.
      */
-    fun eventToTask(event: InboxEvent, request: CalendarRequest) {
+    fun eventToTask(event: InboxEvent, request: CalendarRequest, taskTypeId: String? = null) {
         val sessionAccount = activeAccount ?: return
+        val projectId = currentProject(event.scopeId)
         sessionScope.launch {
             val api = container.api(sessionAccount)
             val result = runCatching {
@@ -1104,7 +1118,9 @@ class AppViewModel(private val container: Container) : ViewModel() {
                     id = java.util.UUID.randomUUID().toString(),
                     scopeId = event.scopeId,
                     title = event.summary,
-                    projectId = null,
+                    taskTypeId = taskTypeId,
+                    projectId = projectId,
+                    dueDate = CalendarDate.event(event.startsAt, event.allDay, ZoneId.of(request.timezone))?.day?.toString(),
                     assigneeIds = emptyList(),
                     sourceEvent = Triple(event.calendarId, event.uid, event.recurrenceId),
                 )
@@ -1113,7 +1129,7 @@ class AppViewModel(private val container: Container) : ViewModel() {
             if (result.isSuccess) refresh()
             if (_calendar.value.request != request) return@launch
             if (result.isSuccess) loadCalendar(request)
-            else _calendar.value = _calendar.value.copy(failed = true)
+            else _actionError.value = R.string.calendarsuggestions_saveerror
         }
     }
 
@@ -1138,7 +1154,10 @@ class AppViewModel(private val container: Container) : ViewModel() {
             }
             launch {
                 repository.taskLists(task.id).collect { lists ->
-                    if (isOpen(sessionAccount, task.id)) _openTaskLists.value = lists
+                    if (isOpen(sessionAccount, task.id)) {
+                        _openTaskLists.value = lists
+                        updatePinnedProgress(task.id, lists)
+                    }
                 }
             }
             launch {
@@ -1146,24 +1165,19 @@ class AppViewModel(private val container: Container) : ViewModel() {
                     if (isOpen(sessionAccount, task.id)) _openComments.value = comments
                 }
             }
-            launch { runCatching { repository.refreshTask(task.id) } }
-            launch { runCatching { repository.refreshTaskLists(task.id) } }
+            launch {
+                // Si la tasca no era al tauler, ha d'existir a Room abans de desar-hi les llistes.
+                runCatching { repository.refreshTask(task.id) }
+                runCatching { repository.refreshTaskLists(task.id) }
+            }
             launch { runCatching { repository.refreshComments(task.id) } }
             launch { reloadActivity(sessionAccount, task.id) }
-            launch { reloadShares(sessionAccount, task.id) }
             launch { reloadAttachments(sessionAccount, task.id) }
         }
     }
 
     private fun isOpen(account: ActiveAccount, taskId: String): Boolean =
         activeAccount == account && _openTask.value?.id == taskId
-
-    private suspend fun reloadShares(account: ActiveAccount, taskId: String) {
-        runCatching { container.api(account).shares() }
-            .onSuccess { all ->
-                if (isOpen(account, taskId)) _openShares.value = all.filter { it.taskId == taskId }
-            }
-    }
 
     private suspend fun reloadAttachments(account: ActiveAccount, taskId: String) {
         runCatching { container.api(account).listTaskAttachments(taskId) }
@@ -1178,12 +1192,12 @@ class AppViewModel(private val container: Container) : ViewModel() {
     private fun clearTaskDetail() {
         _taskSaveError.value = false
         _taskSaving.value = false
+        _openChecklistId.value = null
         _openTaskLists.value = TaskLists()
         _openComments.value = emptyList()
         _openActivity.value = emptyList()
-        _openShares.value = emptyList()
         _openAttachments.value = emptyList()
-        _createdShareUrl.value = null
+        _taskShare.value = TaskShareState()
         _attachmentError.value = null
     }
 
@@ -1237,45 +1251,55 @@ class AppViewModel(private val container: Container) : ViewModel() {
         }
     }
 
-    /** Crea un enllaç compartit. POST /shares. L'URL surt una sola vegada. */
+    suspend fun shares() = withCurrentAccount { container.api(it).shares() }
+
+    suspend fun shareVisits(id: String) = withCurrentAccount { container.api(it).shareAccesses(id) }
+
+    suspend fun revokeShare(id: String) {
+        withCurrentAccount { container.api(it).revokeShare(id) }
+        if (_taskShare.value.shareId == id) clearTaskShare()
+    }
+
+    /** L'URL només arriba en crear l'enllaç. Mantenim la resposta en memòria si
+     * el dispositiu gira durant l'enviament, fins que es tanqui el diàleg. */
     fun createTaskShare(
         task: Task,
+        checklistId: String?,
         permission: String,
         requireName: Boolean,
         password: String?,
         expiresAt: String?,
-        maxViews: String?,
+        maxViews: Int?,
     ) {
-        val sessionAccount = activeAccount ?: return
+        val account = activeAccount ?: return
+        if (!isOpen(account, task.id) || _taskShare.value.busy) return
+        if (checklistId != null && _openTaskLists.value.checklists.none { it.id == checklistId }) {
+            _taskShare.value = TaskShareState(failed = true)
+            return
+        }
+        val pending = TaskShareState(busy = true)
+        _taskShare.value = pending
         sessionScope.launch {
-            runCatching {
-                container.api(sessionAccount).createShare(
-                    taskId = task.id,
+            val result = runCatching {
+                container.api(account).createShare(
+                    taskId = if (checklistId == null) task.id else null,
+                    checklistId = checklistId,
                     permission = permission,
                     requireName = requireName,
                     password = password,
                     expiresAt = expiresAt,
-                    maxViews = maxViews?.toIntOrNull(),
+                    maxViews = maxViews,
                 )
-            }.onSuccess { result ->
-                if (isOpen(sessionAccount, task.id)) {
-                    _createdShareUrl.value = result.url
-                    reloadShares(sessionAccount, task.id)
-                }
-            }.onFailure { if (isOpen(sessionAccount, task.id)) actionFailed(it) }
+            }
+            if (!isOpen(account, task.id) || _taskShare.value !== pending) return@launch
+            _taskShare.value = result.fold(
+                onSuccess = { TaskShareState(url = it.url, shareId = it.share?.id) },
+                onFailure = { TaskShareState(failed = true) },
+            )
         }
     }
 
-    /** Revoca un enllaç compartit. DELETE /shares/{id}. */
-    fun revokeTaskShare(shareId: String) {
-        val sessionAccount = activeAccount ?: return
-        val task = _openTask.value ?: return
-        sessionScope.launch {
-            runCatching { container.api(sessionAccount).revokeShare(shareId) }
-                .onSuccess { reloadShares(sessionAccount, task.id) }
-                .onFailure { if (isOpen(sessionAccount, task.id)) actionFailed(it) }
-        }
-    }
+    fun copyShareLink(link: String) = copyToClipboard(link, sensitive = true)
 
     /**
      * Obre una tasca per identificador, que és tot el que un widget en sap.
@@ -1294,6 +1318,21 @@ class AppViewModel(private val container: Container) : ViewModel() {
     /** Una notificació pot obrir una tasca fora del filtre actiu i ha de revalidar-ne l'accés. */
     fun openNotificationTask(id: String, accountKey: String) {
         val account = activeAccount?.takeIf { it.identity.key == accountKey } ?: return
+        openRemoteTask(account, id)
+    }
+
+    fun openPinned(checklist: Checklist) {
+        val account = activeAccount ?: return
+        val local = _tasks.value.firstOrNull { it.id == checklist.taskId }
+        if (local == null) {
+            openRemoteTask(account, checklist.taskId, checklist.id)
+        } else {
+            open(local)
+            _openChecklistId.value = checklist.id
+        }
+    }
+
+    private fun openRemoteTask(account: ActiveAccount, id: String, checklistId: String? = null) {
         openNotificationJob?.cancel()
         openNotificationJob = sessionScope.launch {
             try {
@@ -1301,6 +1340,7 @@ class AppViewModel(private val container: Container) : ViewModel() {
                 ensureActive()
                 openNotificationJob = null
                 open(task)
+                _openChecklistId.value = checklistId
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
@@ -1512,9 +1552,13 @@ class AppViewModel(private val container: Container) : ViewModel() {
         val sessionAccount = activeAccount ?: return
         if (profileLoadJob?.isActive == true) return
         profileLoadJob = sessionScope.launch {
-            runCatching { container.refreshUserSettings(sessionAccount).profile }
-                .onSuccess { if (it != null) showAccountProfile(sessionAccount, it) }
-                .onFailure { if (it is CancellationException) throw it }
+            profileMutex.withLock {
+                val result = runCatching { container.refreshUserSettings(sessionAccount) }
+                    .onFailure { if (it is CancellationException) throw it }.getOrNull() ?: return@launch
+                if (activeAccount != sessionAccount) return@launch
+                _gravatarEnabled.value = result.settings.gravatar
+                result.profile?.let { showAccountProfile(sessionAccount, it) }
+            }
         }
     }
 
@@ -1682,54 +1726,25 @@ class AppViewModel(private val container: Container) : ViewModel() {
         applyProfileLocale(profile.locale)
     }
 
-    /**
-     * Actualitza el nom de l'usuari.
-     *
-     * **Es desa en perdre el focus** (onBlur), no a cada tecla: el mateix criteri que
-     * la web, que fa el PATCH quan surt del camp.
-     */
-    fun setName(name: String) {
-        val sessionAccount = activeAccount ?: return
-        sessionScope.launch {
-            runCatching { container.api(sessionAccount).updateProfile(name = name) }
-                .onSuccess { _profile.value = it }
+    suspend fun setName(name: String) {
+        profileMutex.withLock {
+            _profile.value = withCurrentAccount { container.repository(it).updateProfile(name = name) }
         }
     }
 
-    /**
-     * Activa o desactiva Gravatar per a la foto de perfil.
-     *
-     * PATCH /api/v1/auth/settings {gravatar}. El valor es guarda localment i es
-     * sincronitza amb el servidor.
-     */
-    fun setGravatar(enabled: Boolean) {
-        val sessionAccount = activeAccount ?: return
-        sessionScope.launch {
-            runCatching { container.api(sessionAccount).updateSettings(gravatar = enabled) }
-                .onSuccess { _gravatarEnabled.value = enabled }
+    suspend fun setGravatar(enabled: Boolean) {
+        profileMutex.withLock {
+            withCurrentAccount { container.api(it).updateSettings(gravatar = enabled) }
+            _gravatarEnabled.value = enabled
         }
     }
 
-    /**
-     * Canvia la contrasenya de l'usuari.
-     *
-     * POST /api/v1/auth/password {current_password, new_password}. La validació
-     * de longitud mínima (10 caràcters) la fa la UI abans de cridar aquest mètode.
-     *
-     * @param current la contrasenya actual
-     * @param new la contrasenya nova
-     * @param onError callback amb el missatge d'error si falla
-     * @param onSuccess callback si ha anat bé
-     */
-    fun changePassword(current: String, new: String, onError: (String) -> Unit, onSuccess: () -> Unit) {
-        val sessionAccount = activeAccount ?: return
-        sessionScope.launch {
-            runCatching { container.api(sessionAccount).changePassword(current, new) }
-                .onSuccess { onSuccess() }
-                .onFailure { error ->
-                    onError((error as? FemhoApi.ApiException)?.detail.orEmpty())
-                }
-        }
+    /** Un error de connexió no vol dir que la contrasenya actual sigui incorrecta. */
+    suspend fun changePassword(current: String, new: String): Boolean = try {
+        withCurrentAccount { container.api(it).changePassword(current, new) }
+        true
+    } catch (e: FemhoApi.ApiException) {
+        if (e.problemType?.substringAfterLast('/') == "wrong-password") false else throw e
     }
 
     private fun tokenAction(action: suspend (FemhoApi) -> Unit) {
@@ -2015,7 +2030,7 @@ class AppViewModel(private val container: Container) : ViewModel() {
     }
 
     /** La resposta d'un compte anterior no pot modificar la pantalla ni el porta-retalls. */
-    private suspend fun <T> withAiAccount(block: suspend (ActiveAccount) -> T): T {
+    private suspend fun <T> withCurrentAccount(block: suspend (ActiveAccount) -> T): T {
         val account = activeAccount ?: throw CancellationException()
         val result = block(account)
         currentCoroutineContext().ensureActive()
@@ -2024,10 +2039,10 @@ class AppViewModel(private val container: Container) : ViewModel() {
     }
 
     suspend fun loadAiTaskSettings() = aiTaskSettingsMutex.withLock {
-        _aiTaskSettings.value = withAiAccount { container.api(it).aiTaskSettings() }
+        _aiTaskSettings.value = withCurrentAccount { container.api(it).aiTaskSettings() }
     }
 
-    suspend fun aiTaskConnections(scopeId: String): AiTaskConnections = withAiAccount {
+    suspend fun aiTaskConnections(scopeId: String): AiTaskConnections = withCurrentAccount {
         container.api(it).aiTaskConnections(scopeId)
     }
 
@@ -2038,7 +2053,7 @@ class AppViewModel(private val container: Container) : ViewModel() {
         removeRoutineToken: Boolean,
     ) {
         aiTaskSettingsMutex.withLock {
-            _aiTaskSettings.value = withAiAccount { account ->
+            _aiTaskSettings.value = withCurrentAccount { account ->
                 val api = container.api(account)
                 api.saveAiTaskSettings(settings, previous, routineToken, removeRoutineToken)
                 api.aiTaskSettings()
@@ -2046,14 +2061,14 @@ class AppViewModel(private val container: Container) : ViewModel() {
         }
     }
 
-    suspend fun aiTaskContext(taskId: String): String = withAiAccount {
+    suspend fun aiTaskContext(taskId: String): String = withCurrentAccount {
         container.api(it).aiTaskContext(taskId)
     }
 
     fun copyAiContextToClipboard(text: String) = copyToClipboard(text, sensitive = true)
 
     suspend fun aiExecutions(taskId: String): List<AiExecution> {
-        val executions = withAiAccount { container.api(it).aiExecutions(taskId) }
+        val executions = withCurrentAccount { container.api(it).aiExecutions(taskId) }
         val requestId = aiExecutionRequests[taskId]
         if (executions.any { it.id == requestId }) aiExecutionRequests.remove(taskId)
         return executions
@@ -2066,7 +2081,7 @@ class AppViewModel(private val container: Container) : ViewModel() {
         try {
             // Si s'ha perdut la resposta, el tauler i la fitxa reintenten la mateixa petició.
             val id = aiExecutionRequests.getOrPut(taskId, ::newExecutionId)
-            val execution = withAiAccount { container.api(it).sendTaskToAi(taskId, id) }
+            val execution = withCurrentAccount { container.api(it).sendTaskToAi(taskId, id) }
             aiExecutionRequests.remove(taskId)
             return execution
         } finally {
@@ -2125,46 +2140,36 @@ class AppViewModel(private val container: Container) : ViewModel() {
         }
     }
 
-    /**
-     * Carrega etiquetes, tipologies i configuracions d'àmbit per a Ajustos ▸ Àmbits.
-     *
-     * GET /api/v1/labels, /api/v1/task-types i /api/v1/scopes/{id}/settings per àmbit.
-     * Es crida en obrir la pestanya Àmbits.
-     */
+    // La captura ràpida també ha de funcionar abans d'obrir els ajustos.
+    // Una sola consulta d'àmbits evita un viatge de xarxa per cada xip.
+    fun loadTaskContext() {
+        val account = activeAccount ?: return
+        val repository = container.repository(account)
+        sessionScope.launch { runCatching { repository.refreshTaskTypes() } }
+        sessionScope.launch { runCatching { repository.refreshAllScopeSettings() } }
+    }
+
     fun loadEntityData() {
         val sessionAccount = activeAccount ?: return
+        loadTaskContext()
         sessionScope.launch {
-            val repository = container.repository(sessionAccount)
             runCatching { container.api(sessionAccount).labels() }
                 .onSuccess { _labels.value = it }
-            runCatching { repository.refreshTaskTypes() }
-            val available = runCatching { container.api(sessionAccount).scopes() }.getOrDefault(scopes.value)
-            _scopeSettings.value = _scopeSettings.value.filterKeys { id -> available.any { it.id == id } }
-            available.forEach { scope ->
-                runCatching { repository.refreshScopeSettings(scope.id) }
-                    .onSuccess { settings ->
-                        _scopeSettings.value = _scopeSettings.value + (scope.id to settings)
-                    }
-            }
         }
     }
 
-    /** Crea un projecte dins d'un àmbit. POST /api/v1/projects. */
-    fun createProject(scopeId: String, name: String) {
-        val sessionAccount = activeAccount ?: return
-        sessionScope.launch {
-            runCatching { container.api(sessionAccount).createProject(scopeId, name) }
-                .onSuccess { loadEntityData() }
-        }
+    // Els selectors escolten Room. Una petició directa deixaria la llista vella fins a sincronitzar.
+    suspend fun createProject(scopeId: String, name: String) {
+        withCurrentAccount { container.repository(it).createProject(scopeId, name) }
     }
 
-    /** Esborra un projecte. DELETE /api/v1/projects/{id}. */
-    fun deleteProject(id: String) {
-        val sessionAccount = activeAccount ?: return
-        sessionScope.launch {
-            runCatching { container.api(sessionAccount).deleteProject(id) }
-                .onSuccess { loadEntityData() }
+    suspend fun deleteProject(id: String) {
+        withCurrentAccount { account ->
+            container.repository(account).deleteProject(id)
+            container.settings.clearActiveProjects(account, setOf(id))
         }
+        // El servidor desvincula les tasques del projecte sense eliminar-les.
+        refresh()
     }
 
     /** Crea una etiqueta dins d'un àmbit. POST /api/v1/labels. */
@@ -2324,7 +2329,7 @@ class AppViewModel(private val container: Container) : ViewModel() {
         val sessionAccount = activeAccount ?: return
         sessionScope.launch {
             runCatching {
-                container.api(sessionAccount).updateScopeSettings(
+                container.repository(sessionAccount).updateScopeSettings(
                     scopeId,
                     timeTracking = timeTracking,
                     workStart = workStart,
@@ -2334,9 +2339,7 @@ class AppViewModel(private val container: Container) : ViewModel() {
                     projectNoun = projectNoun,
                     taskTypesEnabled = taskTypesEnabled,
                 )
-            }.onSuccess { settings ->
-                _scopeSettings.value = _scopeSettings.value + (scopeId to settings)
-            }
+            }.onFailure { if (activeAccount == sessionAccount) actionFailed(it) }
         }
     }
 
@@ -2608,15 +2611,28 @@ class AppViewModel(private val container: Container) : ViewModel() {
         }
     }
 
-    /** Pineja o despineja una llista des de la targeta (P1: el pinejat és per usuari). */
+    /** El progrés del menú també reflecteix les marques que esperen connexió. */
+    private fun updatePinnedProgress(taskId: String, lists: TaskLists) {
+        if (_pinned.value.none { it.taskId == taskId }) return
+        val byId = lists.checklists.associateBy { it.id }
+        _pinned.value = _pinned.value.map { pin ->
+            val latest = byId[pin.id]
+            if (latest == null) pin else pin.copy(name = latest.name, items = latest.items)
+        }
+    }
+
     fun togglePinList(taskId: String, checklist: Checklist) {
-        val sessionAccount = activeAccount ?: return
+        val account = activeAccount ?: return
+        val pin = !checklist.pinned
         sessionScope.launch {
             runCatching {
-                val api = container.api(sessionAccount)
-                api.setChecklistPin(checklist.id, !checklist.pinned)
-                _pinned.value = api.pinnedChecklists()
-                container.repository(sessionAccount).refreshTaskLists(taskId)
+                pinnedMutex.withLock {
+                    container.repository(account).setChecklistPin(taskId, checklist.id, pin)
+                    ensureActive()
+                    val others = _pinned.value.filterNot { it.id == checklist.id }
+                    val task = _openTask.value?.takeIf { it.id == taskId } ?: _tasks.value.find { it.id == taskId }
+                    _pinned.value = if (pin) others + checklist.copy(pinned = true, taskTitle = task?.title) else others
+                }
             }.onFailure(::actionFailed)
         }
     }
@@ -2672,6 +2688,7 @@ class AppViewModel(private val container: Container) : ViewModel() {
             repository.taskLists(taskId).collect { lists ->
                 if (activeAccount == sessionAccount) {
                     _cardLists.value = _cardLists.value + (taskId to lists)
+                    updatePinnedProgress(taskId, lists)
                 }
             }
         }
@@ -2684,11 +2701,15 @@ class AppViewModel(private val container: Container) : ViewModel() {
         }
     }
 
+    private fun currentProject(scopeId: String): String? =
+        ProjectSelection(_projects.value, _activeProjects.value).defaultFor(scopeId)
+
     fun create(result: QuickAddResult, status: TaskStatus, onPersisted: (Boolean) -> Unit) {
         val sessionAccount = activeAccount ?: return onPersisted(false)
         val scopeId = result.scopeId ?: return onPersisted(false)
         if (status in _quickAddSaving.value) return onPersisted(false)
         val submitted = _quickAddTexts.value[status].orEmpty()
+        val projectId = result.projectId ?: currentProject(scopeId)
         _quickAddSaving.value += status
         sessionScope.launch {
             try {
@@ -2696,7 +2717,7 @@ class AppViewModel(private val container: Container) : ViewModel() {
                     createTask(
                         scopeId,
                         result.title,
-                        result.projectId,
+                        projectId,
                         status,
                         assigneeIds = result.assigneeIds,
                         aiMode = result.aiMode,
@@ -2716,10 +2737,10 @@ class AppViewModel(private val container: Container) : ViewModel() {
         }
     }
 
-    fun resolveSyncIssue(opId: String, keepLocal: Boolean) {
+    fun resolveSyncIssue(opId: String, keepLocal: Boolean, taskTypeId: String?) {
         val account = activeAccount ?: return
         sessionScope.launch {
-            localChange(account) { resolveSyncIssue(opId, keepLocal) }
+            localChange(account) { resolveSyncIssue(opId, keepLocal, taskTypeId) }
         }
     }
 
@@ -2790,6 +2811,7 @@ class AppViewModel(private val container: Container) : ViewModel() {
         }
         sessionScope.launch { repository.projects.collect { _projects.value = it } }
         sessionScope.launch { repository.people.collect { _people.value = it } }
+        sessionScope.launch { repository.allScopeSettings.collect { _scopeSettings.value = it } }
         sessionScope.launch { repository.taskTypes.collect { _taskTypes.value = it } }
         sessionScope.launch { repository.pending.collect { _pending.value = it } }
         sessionScope.launch { repository.deviceGoogleCalendarChanges.collect { _deviceGoogleCalendarChanges.value = it } }

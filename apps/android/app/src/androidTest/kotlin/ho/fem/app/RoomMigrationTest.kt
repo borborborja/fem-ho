@@ -35,6 +35,15 @@ class RoomMigrationTest {
                 fresh.close()
             }
             SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READWRITE).use { legacy ->
+                legacy.execSQL("DROP TABLE scope_settings")
+                legacy.execSQL(
+                    "CREATE TABLE scope_settings (scope_id TEXT NOT NULL PRIMARY KEY, time_tracking INTEGER NOT NULL, " +
+                        "work_start TEXT, work_end TEXT, work_days TEXT NOT NULL, overtime_visible INTEGER NOT NULL, " +
+                        "long_session_hours INTEGER NOT NULL, project_noun TEXT NOT NULL, task_types_enabled INTEGER NOT NULL)",
+                )
+                legacy.execSQL(
+                    "INSERT INTO scope_settings VALUES ('scope-a',1,NULL,NULL,'1111100',0,8,'client',1)",
+                )
                 legacy.execSQL("DROP TABLE task_lists")
                 legacy.execSQL("DROP TABLE pomodoro_cache")
                 legacy.execSQL("DROP TABLE calendar_suggestions_cache")
@@ -104,11 +113,17 @@ class RoomMigrationTest {
                 .addMigrations(
                     FemhoDatabase.MIGRATION_3_4, FemhoDatabase.MIGRATION_4_5,
                     FemhoDatabase.MIGRATION_5_6, FemhoDatabase.MIGRATION_6_7, FemhoDatabase.MIGRATION_7_8,
+                    FemhoDatabase.MIGRATION_8_9,
                 ).build()
             try {
                 val dao = migrated.dao()
                 assertEquals(task, dao.task(task.id).first())
                 assertEquals(pending.copy(taskId = task.id), dao.outbox().single())
+                val scope = dao.allScopeSettings().first().single()
+                assertEquals("client", scope.projectNoun)
+                assertEquals(true, scope.timeTracking)
+                assertEquals(true, scope.taskTypesEnabled)
+                assertEquals(false, scope.taskTypeRequired)
                 assertNull(dao.taskLists(task.id).first())
                 assertNull(dao.pomodoroCache().first())
                 assertNull(dao.calendarSuggestionsCache().first())

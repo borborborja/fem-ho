@@ -16,12 +16,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   comparePositions,
   createDoneDayFilter,
-  eventDateOf,
+  projectFilter,
   generatePosition,
   isCurrentCalendarSuggestion,
   localDateOf,
   t,
-  type QuickAddContext,
   type TaskStatus,
 } from '@fem-ho/contracts';
 import { v7 as uuidv7 } from 'uuid';
@@ -31,10 +30,18 @@ import { Chips } from '../app/Chips.js';
 import { useRouter } from '../app/router.js';
 import { useSessionData, useSession } from '../app/session.js';
 import { useApi } from '../app/useApi.js';
-import type { Board, CalendarTaskSuggestion, Inbox, Task } from '../app/types.js';
+import { useQuickAddContext } from '../board/useQuickAddContext.js';
+import type {
+  ScopeSettingsPage,
+  Board,
+  CalendarTaskSuggestion,
+  Inbox,
+  Task,
+} from '../app/types.js';
 import { KanbanBoard, type BoardTask } from '../board/KanbanBoard.js';
 import type { DropPlacement } from '../board/dnd.js';
 import { ColumnQuickAdd, PlusIcon } from '../board/ColumnQuickAdd.js';
+import { useColumnGroups, useInboxActions } from '../board/useInboxActions.js';
 import { DayNavigator } from '../board/DayNavigator.js';
 import { DoneHeader } from '../board/DoneColumnView.js';
 import { useBoardQuery, useBoardSync } from '../sync/board-sync.js';
@@ -52,12 +59,15 @@ import {
 } from '../board/useCalendarSuggestions.js';
 
 export interface BoardScreenProps {
+  scopeSettings: ScopeSettingsPage['data'];
+  reloadKey: number;
+  onListsChanged: () => void;
   activeScopeIds: string[];
   /** Els projectes que es veuen. **Buit vol dir tots** (docs/02 §2). */
   projectIds: string[];
   onOpenTask: (id: string) => void;
   /** Obre l'edició completa per a una tasca NOVA en aquesta columna. */
-  onNewTask: (status: TaskStatus, forAi: boolean) => void;
+  onNewTask: (status: TaskStatus, forAi: boolean, dueDate: string | null) => void;
   /** El kanban de la IA. Les columnes són les mateixes; el que canvia és què hi surt. */
   aiBoard?: boolean;
   flip?: { transform: string; transition: string } | undefined;
@@ -191,6 +201,9 @@ function MailboxSwitch({
 }
 
 export function BoardScreen({
+  scopeSettings,
+  reloadKey,
+  onListsChanged,
   activeScopeIds,
   projectIds,
   onOpenTask,
@@ -225,7 +238,7 @@ export function BoardScreen({
     return `/api/v1/board?${query.toString()}`;
   }, [activeScopeIds]);
 
-  const board = useBoardQuery<Board>(path);
+  const board = useBoardQuery<Board>(path, reloadKey);
   const doing = board.data?.columns
     .find((column) => column.status === 'doing')
     ?.groups.some((group) => group.tasks.length > 0);
@@ -315,7 +328,7 @@ export function BoardScreen({
     return `/api/v1/inbox?${query.toString()}`;
   }, [day, today, activeScopeIds, mailbox]);
 
-  const inbox = useBoardQuery<Inbox>(inboxPath);
+  const inbox = useBoardQuery<Inbox>(inboxPath, reloadKey);
   const allTasks = useMemo(() => {
     const base = board.data?.columns.flatMap((column) =>
       column.groups.flatMap((group) => group.tasks),
@@ -351,11 +364,14 @@ export function BoardScreen({
   const completion = useTimeCompletion();
   const [optimistic, setOptimistic] = useState<Record<string, TaskStatus>>({});
   const { notify } = useToasts();
+  const reportFailure = (cause: unknown) => notify(failureText(cause), { tone: 'error' });
   const [calendarStart, setCalendarStart] = useState<{
     item: CalendarTaskSuggestion;
     start: CalendarStart;
   } | null>(null);
   const starting = useRef(new Map<string, Promise<void>>());
+
+  const { context, taskTypes } = useQuickAddContext(scopeSettings, activeScopeIds);
 
   /**
    * Quins àmbits tenen agent.
@@ -364,16 +380,6 @@ export function BoardScreen({
    * d'allà, però la banda que diu «aquests àmbits no tenen ningú» s'ha de poder pintar tan
    * aviat com s'hi entra, sense un salt de contingut.
    */
-  /**
-   * Les tipologies dels àmbits actius, per al sigil `$`.
-   *
-   * Van al context del parser i no a una crida de l'afegida ràpida: el parser és pur i
-   * compartit amb Android, i el que ha de rebre són els noms que pot reconèixer.
-   */
-  const taskTypes = useBoardQuery<{ data: { id: string; name: string; scope_id: string }[] }>(
-    '/api/v1/task-types',
-  );
-
   const coverage = useApi<{
     data: { scope_id: string; agent: { id: string; name: string; enabled: boolean } | null }[];
   }>('/api/v1/ai/coverage');
@@ -427,13 +433,8 @@ export function BoardScreen({
     [people],
   );
 
-  const projectVisible = useCallback(
-    ({ scope_id, project_id }: { scope_id: string; project_id?: string | null | undefined }) => {
-      const scopeIsFiltered = projects.some(
-        (project) => project.scope_id === scope_id && projectIds.includes(project.id),
-      );
-      return !scopeIsFiltered || (project_id != null && projectIds.includes(project_id));
-    },
+  const { visible: projectVisible, defaultFor } = useMemo(
+    () => projectFilter(projects, projectIds),
     [projects, projectIds],
   );
 
@@ -616,24 +617,6 @@ export function BoardScreen({
     projectVisible,
   ]);
 
-  const context = useMemo<QuickAddContext>(
-    () => ({
-      scopes: activeScopes.map((scope) => ({
-        id: scope.id,
-        name: scope.name,
-        projects: projects
-          .filter((project) => project.scope_id === scope.id)
-          .map((project) => ({ id: project.id, name: project.name })),
-      })),
-      people,
-      activeScopeIds,
-      taskTypes: (taskTypes.data?.data ?? [])
-        .filter((type) => activeScopeIds.includes(type.scope_id))
-        .map((type) => ({ id: type.id, name: type.name, scopeId: type.scope_id })),
-    }),
-    [activeScopes, projects, people, activeScopeIds, taskTypes.data],
-  );
-
   const move = (taskId: string, status: TaskStatus, placement?: DropPlacement) => {
     if (
       !navigator.onLine ||
@@ -737,6 +720,9 @@ export function BoardScreen({
     }
   };
 
+  // En avançar feina a la bústia, el dia que mires és el de la nova tasca.
+  // Avui mantenim la captura ràpida sense data.
+  const dueForColumn = (status: TaskStatus) => (status === 'inbox' && day !== today ? day : null);
   const create = async (
     input: {
       title: string;
@@ -759,7 +745,8 @@ export function BoardScreen({
     const payload = {
       id: uuidv7(),
       scope_id: input.scopeId,
-      project_id: input.projectId ?? undefined,
+      project_id: input.projectId ?? defaultFor(input.scopeId),
+      due_date: dueForColumn(status) ?? undefined,
       title: input.title,
       status,
       position: generatePosition(last, null),
@@ -772,16 +759,8 @@ export function BoardScreen({
     );
   };
 
-  const toggleGroup = (status: TaskStatus, scopeId: string): void => {
-    const key = `${status}:${scopeId}`;
-    const current = settings.collapsed_groups ?? [];
-    const next = current.includes(key)
-      ? current.filter((value) => value !== key)
-      : [...current, key];
-    void updateSettings({ collapsed_groups: next });
-  };
-
-  const collapsed = Object.fromEntries((settings.collapsed_groups ?? []).map((key) => [key, true]));
+  const { collapsed, toggleGroup } = useColumnGroups();
+  const inboxActions = useInboxActions(profile.timezone, defaultFor, context, refresh);
 
   return (
     <div
@@ -872,72 +851,7 @@ export function BoardScreen({
         inbox={inboxCards.filter((task) => !represented.has(task.id))}
         inboxEvents={inbox.data?.events}
         inboxMail={inbox.data?.mail}
-        onEventToTask={(event) => {
-          /*
-            **La tasca neix amb el títol de la cita i la seva data**, i no buida: qui fa
-            això ja sap què és, i obligar-lo a reescriure-ho seria demanar-li que copiés
-            una cosa que ja té al davant.
-
-            La cita marxa de la bústia sola, perquè ara hi ha una tasca viva que hi
-            apunta: no cal amagar res.
-          */
-          void api
-            .post('/api/v1/tasks', {
-              id: uuidv7(),
-              scope_id: event.scope_id,
-              title: event.summary,
-              status: 'inbox',
-              position: generatePosition(null, null),
-              due_date: eventDateOf(profile.timezone, event.starts_at, event.all_day),
-              source_event: {
-                calendar_id: event.calendar_id,
-                uid: event.uid,
-                recurrence_id: event.recurrence_id,
-              },
-            })
-            .then(() => refresh());
-        }}
-        onEventToggle={(event) => {
-          /*
-            **L'ull, i no un «Treure».** Amagar-lo no l'esborra: segueix al calendari, i des
-            d'allà torna. El que ve d'una font no és nostre per esborrar-lo.
-
-            S'envia el contrari del que hi ha ara, i no `null`: `null` diria «val el defecte
-            de la font», i amb una que per defecte no entra —un RSS, una carpeta de correu—
-            tornar-hi no faria res i el botó semblaria espatllat.
-          */
-          void api
-            .post('/api/v1/inbox/events', {
-              calendar_id: event.calendar_id,
-              uid: event.uid,
-              recurrence_id: event.recurrence_id,
-              visible: !event.in_inbox,
-            })
-            .then(() => refresh());
-        }}
-        onMailToTask={(mail) => {
-          /*
-            **La destinació no la tria aquesta pantalla.** El servidor la treu de la regla
-            que va fer entrar el correu, i per això aquí no s'envia ni àmbit ni títol: si
-            es poguessin triar des del client, la barrera entre un text d'un desconegut i
-            el tauler de la casa seria una decisió de la interfície.
-          */
-          void api.post(`/api/v1/mail/messages/${mail.id}/convert`).then(() => refresh());
-        }}
-        onMailToggle={(mail) => {
-          /*
-            Treure'l de l'inbox **no l'esborra**: el correu segueix sencer al servidor i a la
-            vista de calendari, difuminat, i des d'allà el pots tornar a pujar. Per això el
-            botó diu «Treure de l'inbox» i no «Esborrar».
-
-            S'envia `false` explícit i no `null`: `null` diria «val el defecte de la
-            carpeta», i com que el defecte del correu és «no visible», tornar-hi no faria
-            res i el botó semblaria espatllat.
-          */
-          void api
-            .post('/api/v1/inbox/mail', { message_id: mail.id, visible: !mail.in_inbox })
-            .then(() => refresh());
-        }}
+        {...inboxActions.rail}
         inboxHeader={<DayNavigator value={day} onChange={setDay} today={today} />}
         inboxHeaderExtra={
           potFiltrar ? (
@@ -954,7 +868,7 @@ export function BoardScreen({
             <button
               type="button"
               data-testid={`ai-new-task-${status}`}
-              onClick={() => onNewTask(status, true)}
+              onClick={() => onNewTask(status, true, dueForColumn(status))}
               style={{
                 marginTop: 10,
                 display: 'flex',
@@ -987,7 +901,7 @@ export function BoardScreen({
               onCreate={(task) => create(task, status)}
               // Des del tauler de la IA, el formulari s'obre ja amb els camps d'IA
               // desplegats: és l'únic peu que hi queda i seria absurd que no ho fes.
-              onFullEdit={() => onNewTask(status, aiBoard)}
+              onFullEdit={() => onNewTask(status, aiBoard, dueForColumn(status))}
             />
           )
         }
@@ -1002,7 +916,10 @@ export function BoardScreen({
         collapsed={collapsed}
         onToggleGroup={toggleGroup}
         onOpen={onOpenTask}
-        onChanged={refresh}
+        onChanged={() => {
+          refresh();
+          onListsChanged();
+        }}
         onDrop={(taskId, status, placement) => void move(taskId, status, placement)}
         onMove={(taskId, status) => void move(taskId, status)}
         onToggleDone={(taskId) => {
@@ -1013,14 +930,19 @@ export function BoardScreen({
           <DoneHeader
             today={today}
             hasActiveClear={doneDayFilter.hasActiveClear}
-            onClear={() => void updateSettings({ done_cleared_at: new Date().toISOString() })}
-            onShowAll={() => void updateSettings({ done_cleared_at: null })}
+            onClear={() =>
+              void updateSettings({ done_cleared_at: new Date().toISOString() }).catch(
+                reportFailure,
+              )
+            }
+            onShowAll={() => void updateSettings({ done_cleared_at: null }).catch(reportFailure)}
             day={doneDay}
             onPickDay={(day) => setDoneHistoryDay(day === today ? null : day)}
             onBackToToday={() => setDoneHistoryDay(null)}
           />
         }
       />
+      {inboxActions.typePicker}
       {calendarStart && (
         <CalendarSuggestionStartDialog
           item={calendarStart.item}

@@ -402,3 +402,49 @@ describe('AQUESTA és la de docs/13: un token limitat a un àmbit no en veu cap 
     expect(revocat.json()).toEqual(inexistent.json());
   });
 });
+
+describe('POST /auth/password', () => {
+  it('conserva només la sessió que ha confirmat el canvi i invalida els altres accessos i refrescos', async () => {
+    const email = 'perfil@example.com';
+    const next = 'la-nova-contrasenya-de-prova';
+    await sql`
+      INSERT INTO users (id, email, name, password_hash, kind, role, created_at, updated_at)
+      VALUES (${uuidv7()}, ${email}, 'Perfil', ${await hashPassword(PASSWORD)}, 'human', 'member', ${NOW}, ${NOW})
+    `.execute(conn.db);
+    const login = async (password: string) =>
+      app.inject({ method: 'POST', url: '/api/v1/auth/login', payload: { email, password } });
+    const first = (await login(PASSWORD)).json<{ access_token: string; refresh_token: string }>();
+    const second = (await login(PASSWORD)).json<{ access_token: string; refresh_token: string }>();
+    const change = async (current: string) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/v1/auth/password',
+        headers: { authorization: `Bearer ${first.access_token}` },
+        payload: { current_password: current, new_password: next },
+      });
+    const me = async (token: string) =>
+      app.inject({
+        method: 'GET',
+        url: '/api/v1/auth/me',
+        headers: { authorization: `Bearer ${token}` },
+      });
+    const refresh = async (token: string) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/v1/auth/refresh',
+        payload: { refresh_token: token },
+      });
+
+    expect((await change('actual-incorrecta')).statusCode).toBe(403);
+    expect((await me(second.access_token)).statusCode).toBe(200);
+    const changed = await change(PASSWORD);
+    expect(changed.statusCode).toBe(200);
+    expect(changed.json()).toEqual({ revoked_sessions: 1 });
+    expect((await me(first.access_token)).statusCode).toBe(200);
+    expect((await refresh(first.refresh_token)).statusCode).toBe(200);
+    expect((await me(second.access_token)).statusCode).toBe(401);
+    expect((await refresh(second.refresh_token)).statusCode).toBe(401);
+    expect((await login(PASSWORD)).statusCode).toBe(401);
+    expect((await login(next)).statusCode).toBe(200);
+  });
+});

@@ -39,6 +39,7 @@ export function ChecklistRow({
         role="checkbox"
         aria-checked={done}
         aria-label={toggleLabel}
+        disabled={!onToggle}
         onClick={onToggle}
         style={{
           flex: '0 0 auto',
@@ -46,7 +47,7 @@ export function ChecklistRow({
           height: 22,
           marginTop: 1,
           borderRadius: '50%',
-          cursor: 'pointer',
+          cursor: onToggle ? 'pointer' : 'default',
           display: 'grid',
           placeItems: 'center',
           padding: 0,

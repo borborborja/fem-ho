@@ -4258,6 +4258,8 @@ export interface components {
             id: string;
             task_id?: string | null;
             checklist_id?: string | null;
+            /** @description A la llista de la sessió, només per a tasques o llistes que encara pot llegir. */
+            target_title?: string;
             /** @enum {string} */
             permission: "view" | "check" | "comment";
             require_name: boolean;

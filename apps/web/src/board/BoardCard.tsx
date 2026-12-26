@@ -66,6 +66,7 @@ export function BoardCard({
   const subtaskSync = useSubtaskSync(task.id, expanded, fallbackProgress);
   const { subtasks, checklists, progress } = subtaskSync;
 
+  const reportFailure = (error: unknown) => notify(failureText(error), { tone: 'error' });
   const reload = (): void => {
     subtasks.reload();
     checklists.reload();
@@ -102,7 +103,7 @@ export function BoardCard({
       pinLabel: checklist.pinned ? t('checklist.unpinAction') : t('checklist.pin'),
       onPinToggle: () => {
         const call = checklist.pinned ? api.delete : api.post;
-        void call(`/api/v1/checklists/${checklist.id}/pin`).then(reload);
+        void call(`/api/v1/checklists/${checklist.id}/pin`).then(reload).catch(reportFailure);
       },
       items: checklist.items.map((item) => ({
         id: item.id,
@@ -110,7 +111,10 @@ export function BoardCard({
         done: item.done,
         toggleLabel: t('checklist.toggleItem', { text: item.text }),
         onToggle: () => {
-          void api.patch(`/api/v1/checklist-items/${item.id}`, { done: !item.done }).then(reload);
+          void api
+            .patch(`/api/v1/checklist-items/${item.id}`, { done: !item.done })
+            .then(reload)
+            .catch(reportFailure);
         },
       })),
     })),

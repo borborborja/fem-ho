@@ -69,8 +69,7 @@ export interface SessionData {
    *
    * Va aquí i no a un `useApi` de cada pantalla perquè **el necessiten la barra, Ajustos i
    * el wizard alhora**, i tres crides a la mateixa cosa és com les tres acaben dient coses
-   * diferents durant mig segon. És públic i barat: una crida més en paral·lel amb les
-   * altres quatre.
+   * diferents durant mig segon. Es carrega en paral·lel amb la resta de la sessió.
    */
   instance: Info;
 }
@@ -109,21 +108,19 @@ interface SessionApi {
 const SessionContext = createContext<SessionApi | null>(null);
 
 async function fetchSession(): Promise<SessionData> {
-  const [bundle, scopes, projects, members, instance] = await Promise.all([
+  const [bundle, scopes, projects, instance] = await Promise.all([
     api.get<{ profile: UserProfile; settings: UserSettings }>('/api/v1/auth/settings'),
     api.get<Scope[]>('/api/v1/scopes'),
     api.get<Project[]>('/api/v1/projects'),
-    api.get<{ id: string; name: string }[]>('/api/v1/admin/users').catch(() => null),
     api.get<Info>('/info'),
   ]);
 
-  /**
-   * La llista de persones surt d'Admin quan es pot, i si no, dels membres dels àmbits
-   * col·lectius. Un membre normal no té `users:manage` i rebria un 403: **una llista de
-   * persones buida trencaria l'autocompletat de `@` sense que res fallés a la vista**,
-   * que és pitjor que una crida de més.
-   */
-  let people = members;
+  // El perfil ja ens diu si es pot consultar el directori. Un compte normal
+  // completa les mencions amb els seus àmbits sense provocar un 403 a cada entrada.
+  let people =
+    bundle.profile.role === 'admin'
+      ? await api.get<{ id: string; name: string }[]>('/api/v1/admin/users').catch(() => null)
+      : null;
   if (people === null) {
     const perScope = await Promise.all(
       scopes
@@ -283,19 +280,27 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         }
       },
       updateSettings: async (patch) => {
+        const epoch = currentSessionEpoch();
         const settings = await api.patch<UserSettings>('/api/v1/auth/settings', patch);
+        if (epoch !== currentSessionEpoch()) return;
         setState((prev) =>
           prev.status === 'ready' ? { status: 'ready', data: { ...prev.data, settings } } : prev,
         );
       },
       updateProfile: async (patch) => {
+        const epoch = currentSessionEpoch();
         const profile = await api.patch<UserProfile>('/api/v1/auth/me', patch);
+        if (epoch !== currentSessionEpoch()) return;
         applyTheme(profile.theme);
         applyAccent(profile.accent);
         applyLocale(profile.locale);
-        setState((prev) =>
-          prev.status === 'ready' ? { status: 'ready', data: { ...prev.data, profile } } : prev,
-        );
+        setState((prev) => {
+          if (prev.status !== 'ready' || prev.data.profile.id !== profile.id) return prev;
+          const people = prev.data.people.map((person) =>
+            person.id === profile.id ? { ...person, name: profile.name } : person,
+          );
+          return { status: 'ready', data: { ...prev.data, profile, people } };
+        });
       },
     }),
     [state, load],

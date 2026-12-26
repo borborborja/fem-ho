@@ -14,6 +14,31 @@ async function serverState(page: Page, authorization: string): Promise<PomodoroS
   return (await result.json()) as PomodoroSnapshot;
 }
 
+test('confirmar l’activació del Pomodoro manté el focus i la durada que s’està escrivint', async ({
+  page,
+  context,
+}, info) => {
+  await enterAsNew(page, account(`durada-${info.retry}-${info.repeatEachIndex}`));
+  const authorization = `Bearer ${await token(page)}`;
+  await page.goto('/settings');
+  const enabled = page.getByTestId('settings-pomodoro-enabled');
+  await expect(enabled).toBeVisible();
+  // El rebut de l'activació ha d'arribar entre l'escriptura i la confirmació
+  // del camp. Si es desmunta un sol cop, es perd el focus i tornen els 25 minuts.
+  await context.setOffline(true);
+  await enabled.click();
+  const duration = page.getByTestId('settings-pomodoro-focus_minutes');
+  await duration.fill('2');
+  await context.setOffline(false);
+  await expect(page.getByTestId('sync-pill')).toContainText('Sincronitzat');
+  await expect(duration).toBeFocused();
+  await expect(duration).toHaveValue('2');
+  await page.keyboard.press('Enter');
+  await expect
+    .poll(async () => (await serverState(page, authorization)).settings.focus_minutes)
+    .toBe(2);
+});
+
 test('Pomodoro conserva la cua i el moviment offline; els dos estils comparteixen el rellotge', async ({
   page,
   context,

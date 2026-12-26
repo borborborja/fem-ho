@@ -47,6 +47,7 @@ internal fun ProjectFilter(
     activeProjects: List<String>,
     onToggle: (String) -> Unit,
     onResetScope: (String) -> Unit,
+    clientScopes: Set<String>,
 ) {
     val groups = remember(scopes, activeScopes, projects) {
         val byScope = projects.groupBy { it.scopeId }
@@ -58,7 +59,13 @@ internal fun ProjectFilter(
     var open by remember { mutableStateOf(false) }
     val selected = remember(activeProjects) { activeProjects.toSet() }
     val count = groups.sumOf { (_, entries) -> entries.count { it.id in selected } }
-    val label = stringResource(R.string.settings_entityprojects)
+    val label = stringResource(
+        when {
+            groups.all { it.first.id in clientScopes } -> R.string.settings_noun_client
+            groups.any { it.first.id in clientScopes } -> R.string.settings_projectsmixed
+            else -> R.string.settings_entityprojects
+        },
+    )
     val window = LocalWindowInfo.current.containerSize
     val (width, height) = with(LocalDensity.current) {
         minOf(320.dp, (window.width.toDp() - 24.dp).coerceAtLeast(1.dp)) to
@@ -108,7 +115,9 @@ internal fun ProjectFilter(
                         .semantics { heading() },
                 )
                 ProjectOption(
-                    label = stringResource(R.string.nav_allprojects),
+                    label = stringResource(
+                        if (scope.id in clientScopes) R.string.nav_allprojects_client else R.string.nav_allprojects,
+                    ),
                     checked = entries.none { it.id in selected },
                     tag = "projects-all-${scope.id}",
                     onClick = { onResetScope(scope.id) },

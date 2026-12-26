@@ -15,11 +15,15 @@ type ToastTone = 'info' | 'warning' | 'error';
 interface Toast {
   id: string;
   version: number;
-  text: string;
+  text: ReactNode;
+  persistent: boolean;
   tone: ToastTone;
 }
 interface Toasts {
-  notify: (text: string, options?: { id?: string; tone?: ToastTone }) => void;
+  notify: (
+    text: ReactNode,
+    options?: { id?: string; tone?: ToastTone; persistent?: boolean },
+  ) => void;
   dismiss: (id: string) => void;
   clear: () => void;
 }
@@ -38,8 +42,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const sequence = useRef(0);
   const notify = useCallback<Toasts['notify']>((text, options = {}) => {
     const tone = options.tone ?? 'info';
-    const id = options.id ?? `${tone}:${text}`;
-    const toast = { id, text, tone, version: ++sequence.current };
+    const id = options.id ?? `${tone}:${typeof text === 'string' ? text : sequence.current}`;
+    const toast = {
+      id,
+      text,
+      tone,
+      persistent: options.persistent === true,
+      version: ++sequence.current,
+    };
     // Repetir el gest renova el temps de lectura, sense apilar el mateix avís.
     setToasts((current) => [...current.filter((item) => item.id !== id), toast].slice(-3));
   }, []);
@@ -96,7 +106,7 @@ function ToastMessage({
   const duration = toast.tone === 'info' ? 5000 : 8000;
   const remaining = useRef(duration);
   const version = useRef(toast.version);
-  const paused = hidden || hovered || focused;
+  const paused = toast.persistent || hidden || hovered || focused;
 
   useEffect(() => {
     if (version.current !== toast.version) {

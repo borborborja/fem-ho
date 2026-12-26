@@ -13,12 +13,14 @@ export function ShareDialog({
   open,
   labels,
   permission = 'view',
+  allowComments = true,
   onPermissionChange,
   requireName = false,
   onRequireNameChange,
   password = '',
   onPasswordChange,
   expiresAt = '',
+  today,
   onExpiresAtChange,
   maxViews = '',
   onMaxViewsChange,
@@ -31,6 +33,13 @@ export function ShareDialog({
   ...rest
 }) {
   const titleId = React.useId();
+  const ref = React.useRef(null);
+  React.useLayoutEffect(() => {
+    if (!open) return;
+    const element = ref.current;
+    element.showModal();
+    return () => element.close();
+  }, [open]);
   if (!open) return null;
 
   const field = (label, control) => (
@@ -53,26 +62,38 @@ export function ShareDialog({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
+    <dialog
+      ref={ref}
       aria-labelledby={titleId}
       data-testid="share-dialog"
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!busy) onClose?.();
+      }}
       style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 70,
-        display: 'grid',
-        placeItems: 'center',
-        padding: 20,
-        background: 'var(--scrim)',
+        padding: 0,
+        border: 'none',
+        borderRadius: 'var(--radius-card)',
+        background: 'var(--panel-bg)',
+        color: 'var(--ink)',
+        margin: 'auto',
+        maxHeight: '90dvh',
+        width: 'min(420px, calc(100vw - 32px))',
       }}
       {...rest}
     >
-      <div
+      <form
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (!busy && createdUrl === undefined) onCreate?.();
+        }}
         style={{
           width: '100%',
           maxWidth: 420,
+          boxSizing: 'border-box',
+          gridTemplateColumns: 'minmax(0,1fr)',
           /**
            * `--panel-bg` i no `--card-bg`.
            *
@@ -90,7 +111,16 @@ export function ShareDialog({
           gap: 14,
         }}
       >
-        <h2 id={titleId} style={{ margin: 0, fontSize: 17, fontWeight: 800, color: 'var(--ink)' }}>
+        <h2
+          id={titleId}
+          style={{
+            margin: 0,
+            overflowWrap: 'anywhere',
+            fontSize: 17,
+            fontWeight: 800,
+            color: 'var(--ink)',
+          }}
+        >
           {labels.title}
         </h2>
 
@@ -99,6 +129,7 @@ export function ShareDialog({
             {field(
               labels.permission,
               <select
+                disabled={busy}
                 value={permission}
                 onChange={(event) => onPermissionChange?.(event.target.value)}
                 style={inputStyle}
@@ -106,7 +137,7 @@ export function ShareDialog({
               >
                 <option value="view">{labels.permissionView}</option>
                 <option value="check">{labels.permissionCheck}</option>
-                <option value="comment">{labels.permissionComment}</option>
+                {allowComments && <option value="comment">{labels.permissionComment}</option>}
               </select>,
             )}
 
@@ -114,6 +145,8 @@ export function ShareDialog({
               labels.password,
               <input
                 type="password"
+                autoComplete="new-password"
+                disabled={busy}
                 value={password}
                 placeholder={labels.passwordPlaceholder}
                 onChange={(event) => onPasswordChange?.(event.target.value)}
@@ -122,11 +155,19 @@ export function ShareDialog({
               />,
             )}
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(min(150px, 100%), 1fr))',
+                gap: 12,
+              }}
+            >
               {field(
                 labels.expiresAt,
                 <input
                   type="date"
+                  disabled={busy}
+                  min={today}
                   value={expiresAt}
                   onChange={(event) => onExpiresAtChange?.(event.target.value)}
                   style={inputStyle}
@@ -136,8 +177,9 @@ export function ShareDialog({
               {field(
                 labels.maxViews,
                 <input
-                  type="number"
-                  min="1"
+                  type="text"
+                  inputMode="numeric"
+                  disabled={busy}
                   value={maxViews}
                   onChange={(event) => onMaxViewsChange?.(event.target.value)}
                   style={inputStyle}
@@ -149,6 +191,7 @@ export function ShareDialog({
             <label style={{ display: 'flex', alignItems: 'center', gap: 9, fontSize: 12.5 }}>
               <input
                 type="checkbox"
+                disabled={busy}
                 checked={requireName}
                 onChange={(event) => onRequireNameChange?.(event.target.checked)}
                 data-testid="share-require-name"
@@ -160,6 +203,7 @@ export function ShareDialog({
           <div style={{ display: 'grid', gap: 9 }}>
             <input
               readOnly
+              aria-label={labels.url}
               value={createdUrl}
               data-testid="share-url"
               onFocus={(event) => event.currentTarget.select()}
@@ -184,6 +228,7 @@ export function ShareDialog({
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 9 }}>
           <button
             type="button"
+            disabled={busy}
             onClick={onClose}
             className="plou-btn plou-btn-ghost"
             data-testid="share-close"
@@ -192,8 +237,7 @@ export function ShareDialog({
           </button>
           {createdUrl === undefined ? (
             <button
-              type="button"
-              onClick={onCreate}
+              type="submit"
               disabled={busy}
               className="plou-btn plou-btn-primary"
               data-testid="share-create"
@@ -211,7 +255,7 @@ export function ShareDialog({
             </button>
           )}
         </div>
-      </div>
-    </div>
+      </form>
+    </dialog>
   );
 }

@@ -7,17 +7,14 @@
  */
 
 import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import {
-  parseQuickAdd,
-  revertToken,
-  t,
-  type QuickAddContext,
-  type QuickAddToken,
-} from '@fem-ho/contracts';
+import { foldQuickAdd, parseQuickAdd, revertToken, t, type QuickAddToken } from '@fem-ho/contracts';
 import { QuickAddInput } from '@fem-ho/design-system/femho';
 
+import type { EntryContext } from './useQuickAddContext.js';
+import { useQuickAddDrafts } from './useQuickAddDrafts.js';
+
 export interface QuickAddProps {
-  context: QuickAddContext;
+  context: EntryContext;
   /** El nom de la columna, per al marcador de posició. */
   columnLabel: string;
   /** Colors dels àmbits, per als punts del desplegable. */
@@ -52,31 +49,13 @@ interface Suggestion {
  * Es mira **el final del text** i no tot el contingut: l'autocompletat ha de sortir
  * mentre s'escriu el sigil, i desaparèixer quan ja s'ha completat amb un espai.
  */
-function openSigil(text: string): { sigil: '#' | '@'; query: string; start: number } | null {
-  const match = /([#@])([^#@]*)$/.exec(text);
-  if (match === null) return null;
+function openSigil(text: string): { sigil: '#' | '@' | '$'; query: string; start: number } | null {
+  const match = /([#@$])([^#@$]*)$/.exec(text);
+  if (match === null || (match.index > 0 && !/\s/.test(text.charAt(match.index - 1)))) return null;
   const query = match[2] ?? '';
   // Un espai després del sigil vol dir que ja s'ha acabat d'escriure el nom, tret que
   // el nom mateix en tingui —"Client Salt"— i llavors encara hi pot haver coincidència.
-  return { sigil: match[1] as '#' | '@', query, start: match.index };
-}
-
-function loadDraft(key: string | undefined): string {
-  try {
-    return key === undefined ? '' : (localStorage.getItem(key) ?? '');
-  } catch {
-    return '';
-  }
-}
-
-function storeDraft(key: string | undefined, text: string): void {
-  if (key === undefined) return;
-  try {
-    if (text === '') localStorage.removeItem(key);
-    else localStorage.setItem(key, text);
-  } catch {
-    // Si el navegador bloqueja l'emmagatzematge, el camp continua funcionant en memòria.
-  }
+  return { sigil: match[1] as '#' | '@' | '$', query, start: match.index };
 }
 
 export function QuickAdd({
@@ -86,13 +65,8 @@ export function QuickAdd({
   draftStorageKey,
   onCreate,
 }: QuickAddProps) {
-  const [text, setText] = useState(() => loadDraft(draftStorageKey));
-  const revision = useRef(0);
-  const edit = (next: string): void => {
-    revision.current += 1;
-    storeDraft(draftStorageKey, next);
-    setText(next);
-  };
+  const { text, pickedScope, setPickedScope, edit, sendDraft, waiting, recover } =
+    useQuickAddDrafts(draftStorageKey);
   const [active, setActive] = useState(0);
   const [submitted, setSubmitted] = useState(false);
   /** L'última creació no ha arribat al servidor i el text ha tornat al camp. */
@@ -105,7 +79,12 @@ export function QuickAdd({
   const [dismissed, setDismissed] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const parsed = useMemo(() => parseQuickAdd(text, context), [text, context]);
+  // El triador d'àmbit també ha de resoldre una tipologia amb el mateix nom a dos llocs.
+  const parseFor = (id: string) => parseQuickAdd(text, { ...context, activeScopeIds: [id] });
+  const parsed = useMemo(() => {
+    const selected = pickedScope && context.scopes.some(({ id }) => id === pickedScope);
+    return parseQuickAdd(text, selected ? { ...context, activeScopeIds: [pickedScope] } : context);
+  }, [text, context, pickedScope]);
 
   const suggestions = useMemo<Suggestion[]>(() => {
     if (dismissed) return [];
@@ -119,9 +98,8 @@ export function QuickAdd({
     );
     if (resolved) return [];
 
-    const fold = (value: string): string =>
-      value.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-    const query = fold(open.query.trim());
+    const query = foldQuickAdd(open.query.trim());
+    const matches = (item: Suggestion) => !query || foldQuickAdd(item.label).includes(query);
 
     if (open.sigil === '#') {
       const scopes = context.scopes.map((scope) => ({
@@ -139,13 +117,25 @@ export function QuickAdd({
           insert: `#${scope.name}/${project.name} `,
         })),
       );
-      return [...scopes, ...projects].filter((s) => query === '' || fold(s.label).includes(query));
+      return [...scopes, ...projects].filter(matches);
+    }
+
+    if (open.sigil === '$') {
+      const byName = new Map<string, Suggestion>();
+      for (const type of context.taskTypes ?? []) {
+        if (parsed.scopeId && type.scopeId !== parsed.scopeId) continue;
+        const key = foldQuickAdd(type.name);
+        if (!byName.has(key)) {
+          byName.set(key, { id: type.id, label: type.name, insert: `$${type.name} ` });
+        }
+      }
+      return [...byName.values()].filter(matches);
     }
 
     return context.people
       .map((person) => ({ id: person.id, label: person.name, insert: `@${person.name} ` }))
-      .filter((s) => query === '' || fold(s.label).includes(query));
-  }, [text, context, scopeColors, dismissed, parsed.tokens]);
+      .filter(matches);
+  }, [text, context, scopeColors, dismissed, parsed.tokens, parsed.scopeId]);
 
   const pick = (suggestion: Suggestion): void => {
     const open = openSigil(text);
@@ -156,22 +146,25 @@ export function QuickAdd({
     inputRef.current?.focus();
   };
 
+  // Un canvi de dades pot escurçar la llista sense que s'hagi escrit cap tecla.
+  const activeIndex = active < suggestions.length ? active : 0;
+
   /** Torna `true` si la tecla és de l'autocompletat i no del camp. */
   const handleSuggestionKey = (event: KeyboardEvent<HTMLInputElement>): boolean => {
     if (suggestions.length === 0) return false;
 
     if (event.key === 'ArrowDown') {
       event.preventDefault();
-      setActive((current) => (current + 1) % suggestions.length);
+      setActive((activeIndex + 1) % suggestions.length);
       return true;
     }
     if (event.key === 'ArrowUp') {
       event.preventDefault();
-      setActive((current) => (current - 1 + suggestions.length) % suggestions.length);
+      setActive((activeIndex - 1 + suggestions.length) % suggestions.length);
       return true;
     }
     if (event.key === 'Enter' || event.key === 'Tab') {
-      const chosen = suggestions[active];
+      const chosen = suggestions[activeIndex];
       if (chosen !== undefined) {
         event.preventDefault();
         pick(chosen);
@@ -196,37 +189,36 @@ export function QuickAdd({
    * premies Enter, el camp es buidava, la tasca no era enlloc i **el que havies escrit
    * ja no existia**.
    */
-  const crear = (scopeId: string): void => {
-    const escrit = text;
-    const submitting = revision.current;
+  const crear = (scopeId: string, typeId?: string): void => {
+    const value = scopeId === parsed.scopeId ? parsed : parseFor(scopeId);
+    if (!value.title || (value.error === 'task-type-required' && !typeId)) {
+      setPickedScope(scopeId);
+      setSubmitted(true);
+      inputRef.current?.focus();
+      return;
+    }
     const resultat = onCreate({
-      title: parsed.title,
+      title: value.title,
       scopeId,
-      projectId: parsed.projectId,
-      assigneeIds: parsed.assigneeIds,
-      aiMode: parsed.aiMode,
-      taskTypeId: parsed.taskTypeId,
+      projectId: value.projectId,
+      assigneeIds: value.assigneeIds,
+      aiMode: value.aiMode,
+      taskTypeId: typeId ?? value.taskTypeId,
     });
 
     // El camp es buida i MANTÉ EL FOCUS, per poder-ne encadenar (docs/02 §4).
-    setText('');
+    const draft = sendDraft(scopeId);
     setSubmitted(false);
     setFallada(false);
     inputRef.current?.focus();
 
     // L'esborrany en disc espera la resposta o que la cua hagi acabat d'escriure'l.
-    void Promise.resolve(resultat).then(
-      () => {
-        if (revision.current === submitting && loadDraft(draftStorageKey) === escrit)
-          storeDraft(draftStorageKey, '');
-      },
-      () => {
-        // Un gest de captura tardà no pot trepitjar el text que ja s'està escrivint.
-        if (revision.current === submitting) setText(escrit);
-        setFallada(true);
-        inputRef.current?.focus();
-      },
-    );
+    void Promise.resolve(resultat).then(draft.saved, (error: unknown) => {
+      const needsType = context.recoverType?.(error) === true;
+      if (!draft.restore()) return;
+      setSubmitted(needsType);
+      setFallada(!needsType);
+    });
   };
 
   const submit = (): void => {
@@ -236,17 +228,33 @@ export function QuickAdd({
     crear(parsed.scopeId);
   };
 
+  // El tauler general demana un àmbit explícit fins i tot si només n'hi ha un.
+  const candidates =
+    context.activeScopeIds.length === 0
+      ? context.scopes
+      : context.scopes.filter((scope) => context.activeScopeIds.includes(scope.id));
+  const missingType = submitted && parsed.error === 'task-type-required';
+  const types = missingType
+    ? (context.taskTypes ?? []).filter((item) => item.scopeId === parsed.scopeId)
+    : [];
   const errorMessage = fallada
     ? // No ha arribat al servidor: el text ha tornat i cal dir per què hi ha tornat.
       t('board.quickAdd.failed')
-    : submitted && parsed.error === 'scope-required'
-      ? t('board.quickAdd.scopeRequired', {
-          scopes: context.scopes
-            .filter((scope) => context.activeScopeIds.includes(scope.id))
-            .map((scope) => scope.name)
-            .join(', #'),
-        })
-      : undefined;
+    : submitted && !parsed.title
+      ? t('task.titleRequired')
+      : missingType
+        ? t(
+            types.length > 0
+              ? 'error.task-type-required'
+              : context.loadingTypes
+                ? 'state.loading'
+                : 'task.typeUnavailable',
+          )
+        : submitted && parsed.error === 'scope-required'
+          ? candidates[0]
+            ? t('board.quickAdd.scopeRequired', { scope: candidates[0].name })
+            : t('error.scope-required')
+          : undefined;
 
   const chips = parsed.tokens.map((token: QuickAddToken) => ({
     kind: token.kind,
@@ -267,7 +275,7 @@ export function QuickAdd({
    * Amb dos àmbits actius sí que cal dir-ne un, i llavors el sigil és la manera ràpida.
    */
   const placeholder =
-    context.activeScopeIds.length > 1
+    context.activeScopeIds.length !== 1
       ? t('board.quickAdd.placeholder.scope', { column: columnLabel })
       : context.people.length > 1
         ? t('board.quickAdd.placeholder.person', { column: columnLabel })
@@ -285,9 +293,7 @@ export function QuickAdd({
     // **Només quan el que falta és l'àmbit.** Si el que ha passat és que la crida ha
     // fallat, oferir els àmbits diria que has triat malament quan el que passa és que no
     // hi ha xarxa.
-    submitted && parsed.error === 'scope-required'
-      ? context.scopes.filter((scope) => context.activeScopeIds.includes(scope.id))
-      : [];
+    submitted && parsed.title && parsed.error === 'scope-required' ? candidates : [];
 
   return (
     <div style={{ display: 'grid', gap: 6, minWidth: 0 }}>
@@ -316,11 +322,49 @@ export function QuickAdd({
         }}
         error={errorMessage}
         suggestions={suggestions}
-        activeSuggestion={active}
+        activeSuggestion={activeIndex}
         onSuggestionKeyDown={handleSuggestionKey}
         onSuggestionPick={(suggestion) => pick(suggestion as Suggestion)}
       />
 
+      {waiting.length > 0 && (
+        <div role="status" style={{ display: 'grid', gap: 4, minWidth: 0 }}>
+          <span style={{ color: 'var(--ink-soft)' }}>{t('board.quickAdd.unsent')}</span>
+          {waiting.map((draft, index) => (
+            <button
+              type="button"
+              key={index}
+              className="plou-btn plou-btn-ghost"
+              style={{ textAlign: 'start', whiteSpace: 'normal', overflowWrap: 'anywhere' }}
+              data-testid="quick-add-recover"
+              onClick={() => {
+                recover(index);
+                setSubmitted(false);
+                setFallada(false);
+                setDismissed(true);
+                inputRef.current?.focus();
+              }}
+            >
+              {t(text ? 'board.quickAdd.swap' : 'board.quickAdd.recover', { text: draft.text })}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {types.length > 0 && (
+        <div data-testid="quick-add-types" style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          {types.map((type) => (
+            <button
+              type="button"
+              className="plou-btn plou-btn-ghost"
+              key={type.id}
+              onClick={() => crear(type.scopeId, type.id)}
+            >
+              {type.name}
+            </button>
+          ))}
+        </div>
+      )}
       {perTriar.length === 0 ? null : (
         <div
           data-testid="quick-add-scope-picker"

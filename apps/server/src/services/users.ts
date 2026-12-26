@@ -266,9 +266,16 @@ export async function changePassword(
     WHERE id = ${principal.userId}
   `.execute(ctx.tx);
 
+  // Només la sessió autenticada que acaba de confirmar la contrasenya pot continuar.
+  // No acceptem cap identificador de sessió al cos de la petició.
+  const keepCurrent =
+    principal.credentialType === 'session' && principal.credentialId !== undefined
+      ? sql`AND id <> ${principal.credentialId}`
+      : sql``;
   const revoked = await sql`
     UPDATE sessions SET revoked_at = ${ctx.now}
     WHERE user_id = ${principal.userId} AND revoked_at IS NULL
+    ${keepCurrent}
   `.execute(ctx.tx);
 
   ctx.record({ entityType: 'user', entityId: principal.userId, verb: 'updated' });

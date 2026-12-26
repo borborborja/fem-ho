@@ -1,4 +1,4 @@
-import type { CSSProperties, HTMLAttributes } from 'react';
+import type { CSSProperties, HTMLAttributes, RefObject } from 'react';
 import type { QuickAddSuggestion } from './QuickAddInput.js';
 
 export interface MentionPopoverProps extends Omit<
@@ -7,6 +7,8 @@ export interface MentionPopoverProps extends Omit<
 > {
   /** Identificador del `listbox`. Ha de coincidir amb l'`aria-controls` de l'input. */
   id: string;
+  /** Rectangle del camp i els xips que han de quedar a la vista. */
+  anchorRef?: RefObject<HTMLElement | null> | undefined;
   suggestions?: QuickAddSuggestion[] | undefined;
   activeIndex?: number | undefined;
   onPick?: ((suggestion: QuickAddSuggestion) => void) | undefined;

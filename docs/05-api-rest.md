@@ -136,7 +136,7 @@ GET /tasks?limit=50&cursor=<opac>
 | `POST` | `/auth/logout` | Revoca la sessió |
 | `GET` | `/auth/me` | Usuari, capacitats efectives i àmbits |
 | `PATCH` | `/auth/me` | Nom, fus, idioma, tema, accent |
-| `POST` | `/auth/password` | Canvi de contrasenya |
+| `POST` | `/auth/password` | Confirma la contrasenya actual i revoca les altres sessions del compte |
 
 `GET /info` és **públic i sense autenticar**: nom de la instància, versió, i si accepta registres. És el que fa servir Android per validar la URL del servidor abans de demanar credencials.
 
@@ -207,12 +207,22 @@ GET /tasks?limit=50&cursor=<opac>
 
 | Mètode | Ruta | Notes |
 | --- | --- | --- |
-| `GET` `POST` | `/shares` | |
-| `GET` `PATCH` `DELETE` | `/shares/{id}` | |
-| `GET` | `/shares/{id}/accesses` | Qui hi ha entrat |
-| `POST` | `/public/{token}/auth` | **Sense autenticar.** Contrasenya i nom si calen |
-| `GET` | `/public/{token}` | Amb la sessió de convidat |
-| `PATCH` | `/public/{token}/items/{itemId}` | Marcar un ítem, si el permís ho deixa |
+| `GET` `POST` | `/shares` | Llistar o crear. L'URL completa només es retorna en crear |
+| `GET` `PATCH` `DELETE` | `/shares/{id}` | Consultar, actualitzar o revocar |
+| `GET` | `/shares/{id}/accesses` | Visites de l'enllaç, dins de `data` |
+
+Les rutes públiques parteixen de l'arrel, fora de `/api/v1`. S'hi entra
+sense cap credencial del compte personal.
+
+| Mètode | Ruta | Notes |
+| --- | --- | --- |
+| `GET` | `/s/{token}` | Carregar la pàgina |
+| `POST` | `/s/{token}` | Obrir una visita amb `password` i `name` si calen. Retorna el contingut i `visit` |
+| `POST` | `/s/{token}/items/{itemId}` | Enviar `visit` i `done` per marcar o desmarcar |
+| `POST` | `/s/{token}/comments` | Enviar `visit` i `body` per comentar una tasca |
+
+El comprovant `visit` permet fer les accions autoritzades sense gastar una
+visita per cada canvi. Vegeu [accés de convidats](10-compartits-i-seguretat.md).
 
 ### Tokens, IA, administració
 
@@ -330,7 +340,7 @@ Per principal, no per IP: darrere d'un proxy invers casolà totes les peticions 
 | Què | Límit |
 | --- | --- |
 | Login | 10 per 15 min, i bloqueig progressiu |
-| Contrasenya d'un compartit | 5 per 15 min, i `locked_until` |
+| Contrasenya d'un compartit | Espera creixent a partir de cinc errors per enllaç |
 | API amb token | 600 per minut |
 | MCP | 120 per minut |
 | Pujada d'adjunts | 20 per minut |

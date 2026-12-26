@@ -83,7 +83,10 @@ function RobotIcon() {
 }
 
 export interface TopBarProps {
-  view: 'tasks' | 'calendar' | 'reports';
+  view: 'tasks' | 'calendar' | 'reports' | null;
+  onSearch: () => void;
+  onHelp: () => void;
+  filteredPath: (path: string) => string;
   activeScopeIds: string[];
   onActiveScopesChange: (ids: string[]) => void;
   /** Els projectes que es veuen. **Buit vol dir tots.** */
@@ -93,6 +96,7 @@ export interface TopBarProps {
   pinned: (Checklist & { task_title?: string })[];
   onNewProject: () => void;
   onNewChecklist: () => void;
+  onOpenPinned: () => void;
   onScopeWarning: (message: string) => void;
   /**
    * El commutador del kanban de la IA.
@@ -113,11 +117,15 @@ export interface TopBarProps {
   timeTracking?: boolean;
   /** Com se'n diu, d'un projecte, als àmbits actius. Només canvia la paraula. */
   projectNoun?: 'project' | 'client';
+  clientScopes: string[];
   onToggleAiBoard?: () => void;
 }
 
 export function TopBar({
   view,
+  onSearch,
+  onHelp,
+  filteredPath,
   activeScopeIds,
   onActiveScopesChange,
   projectIds,
@@ -125,20 +133,24 @@ export function TopBar({
   pinned,
   onNewProject,
   onNewChecklist,
+  onOpenPinned,
   onScopeWarning,
   aiEnabled = false,
   aiBoardActive = false,
   attentionCount = 0,
   projectNoun = 'project',
+  clientScopes,
   onToggleAiBoard,
 }: TopBarProps) {
   const { profile, scopes, projects, settings, instance } = useSessionData();
   const mode = resolveScopeMode(instance, settings);
   const { logout } = useSession();
-  const { navigate } = useRouter();
+  const { navigate, route } = useRouter();
   const [menu, setMenu] = useState<Menu>(null);
   const barRef = useRef<HTMLElement | null>(null);
   const mobile = useIsMobile();
+
+  useEffect(() => setMenu(null), [route.path]);
 
   // Es tanquen amb `Escape` i amb clic fora (docs/02 §3).
   useEffect(() => {
@@ -222,7 +234,10 @@ export function TopBar({
         aria-expanded={menu === key}
         aria-haspopup="menu"
         data-testid={`topbar-${key ?? ''}`}
-        onClick={() => setMenu(menu === key ? null : key)}
+        onClick={() => {
+          if (key === 'pinned' && menu !== key) onOpenPinned();
+          setMenu(menu === key ? null : key);
+        }}
         style={{
           width: 38,
           height: 38,
@@ -284,10 +299,11 @@ export function TopBar({
       role="menu"
       style={{
         position: mobile ? 'fixed' : 'absolute',
-        top: mobile ? 96 : 46,
+        top: mobile ? 'calc(60px + env(safe-area-inset-top, 0px))' : 46,
         ...(mobile ? { left: 12, right: 12 } : { right: 0 }),
         minWidth: mobile ? undefined : 200,
-        maxHeight: 260,
+        maxHeight: 'min(320px, calc(100dvh - 86px))',
+        overflowWrap: 'anywhere',
         overflowY: 'auto',
         // Flota per damunt del contingut: ha de ser opac. `--card-bg` és translúcid en
         // tema fosc i deixaria llegir el que hi ha a sota.
@@ -322,7 +338,7 @@ export function TopBar({
         data-testid={`pinned-${checklist.id}`}
         onClick={() => {
           setMenu(null);
-          navigate(`/lists/${checklist.id}`);
+          navigate(filteredPath(`/lists/${checklist.id}`));
         }}
         style={{
           display: 'grid',
@@ -346,7 +362,9 @@ export function TopBar({
           són indistingibles — i el menú existeix precisament per saltar a la que toca.
         */}
         <span style={{ fontSize: 12.5, fontWeight: 600 }}>
-          {checklist.task_title === undefined || checklist.task_title === ''
+          {checklist.task_title === undefined ||
+          checklist.task_title === '' ||
+          checklist.task_title === checklist.name
             ? checklist.name
             : `${checklist.task_title} · ${checklist.name}`}
         </span>
@@ -429,6 +447,86 @@ export function TopBar({
     </button>
   );
 
+  const actions = (
+    <>
+      <button
+        type="button"
+        aria-label={t('nav.search')}
+        aria-pressed={route.path === '/search'}
+        title={t('nav.search')}
+        data-testid="topbar-search"
+        className="topbar-search"
+        onClick={() => {
+          setMenu(null);
+          onSearch();
+        }}
+      >
+        <svg
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          aria-hidden="true"
+        >
+          <circle cx="10.5" cy="10.5" r="6.5" />
+          <path d="m16 16 5 5" />
+        </svg>
+      </button>
+      <div style={{ position: 'relative' }}>
+        {round(t('nav.add'), 'add', '+')}
+        {menu === 'add'
+          ? menuBox(
+              <>
+                {menuItem(
+                  t(projectNoun === 'client' ? 'nav.newProject.client' : 'nav.newProject'),
+                  onNewProject,
+                )}
+                {menuItem(t('nav.newChecklist'), onNewChecklist)}
+              </>,
+            )
+          : null}
+      </div>
+
+      {/*
+            **El botó hi és sempre, també sense cap llista pinejada** (`docs/14` P8).
+
+            Aquí deia el contrari, seguint `docs/02` §3. El problema d'amagar-lo és que
+            pinejar una llista **no es descobreix enlloc**: qui no n'ha pinejat mai cap no
+            sap que es pot fer, i el control que ho ensenyaria només apareix quan ja ho
+            saps. El prototip ho resol amb un buit que diu on es fa, i és el que hi ha.
+          */}
+      <div style={{ position: 'relative' }}>
+        {round(t('nav.pinned'), 'pinned', <PinIcon />, pinned.length)}
+        {menu === 'pinned'
+          ? menuBox(
+              pinned.length === 0 ? (
+                <>
+                  <p
+                    data-testid="pinned-empty"
+                    style={{
+                      margin: 0,
+                      padding: '12px 10px',
+                      fontSize: 12.5,
+                      color: 'var(--ink-faint)',
+                      lineHeight: 1.4,
+                    }}
+                  >
+                    {t('nav.noPinned')}
+                  </p>
+                  {menuItem(t('nav.newChecklist'), onNewChecklist)}
+                </>
+              ) : (
+                <>{pinned.map((checklist) => pinnedItem(checklist))}</>
+              ),
+            )
+          : null}
+      </div>
+    </>
+  );
+
   return (
     <header
       ref={barRef}
@@ -448,7 +546,7 @@ export function TopBar({
         style={{
           maxWidth: 'var(--content-max, 1360px)',
           margin: '0 auto',
-          padding: '10px 28px',
+          padding: '10px var(--app-gutter)',
         }}
       >
         <div
@@ -460,7 +558,7 @@ export function TopBar({
             className="topbar-wordmark"
             data-testid="wordmark"
             aria-label={t('nav.openDashboard')}
-            onClick={() => navigate('/dashboard')}
+            onClick={() => navigate(filteredPath('/dashboard'))}
             style={{
               border: 'none',
               background: 'transparent',
@@ -476,6 +574,7 @@ export function TopBar({
           </button>
 
           {mobile ? <div style={{ flex: 1 }} /> : null}
+          {mobile ? actions : null}
           {mobile ? <PomodoroTrigger /> : null}
           {mobile ? profileButton() : null}
         </div>
@@ -499,7 +598,7 @@ export function TopBar({
             per això va **abans** del commutador de vista: primer on ets, després què hi
             mires.
           */}
-          {mode === 'single' && scopes.length > 1 ? (
+          {view !== null && mode === 'single' && scopes.length > 1 ? (
             <select
               className="plou-input"
               data-testid="scope-picker"
@@ -563,12 +662,7 @@ export function TopBar({
                   role="tab"
                   aria-selected={view === tab.key}
                   data-testid={`view-${tab.key}`}
-                  onClick={() => {
-                    const query = new URLSearchParams();
-                    query.set('scopes', activeScopeIds.join(','));
-                    if (projectIds.length) query.set('projects', projectIds.join(','));
-                    navigate(`${tab.href}?${query.toString()}`);
-                  }}
+                  onClick={() => navigate(filteredPath(tab.href))}
                   style={{
                     borderRadius: 100,
                     border: 'none',
@@ -592,7 +686,7 @@ export function TopBar({
             triar entre àmbits —en té un— sinó entre les parts d'aquella cosa. L'àmbit es
             tria al selector de l'esquerra, quan n'hi ha més d'un.
           */}
-          {mode === 'single' ? (
+          {view === null ? null : mode === 'single' ? (
             <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap' }} data-testid="project-chips">
               {projectsOf(activeScopeIds[0] ?? '').map((project) => (
                 <ScopeChip
@@ -637,21 +731,6 @@ export function TopBar({
               ))}
             </div>
           )}
-
-          <div style={{ position: 'relative' }}>
-            {round(t('nav.add'), 'add', '+')}
-            {menu === 'add'
-              ? menuBox(
-                  <>
-                    {menuItem(
-                      t(projectNoun === 'client' ? 'nav.newProject.client' : 'nav.newProject'),
-                      onNewProject,
-                    )}
-                    {menuItem(t('nav.newChecklistFull'), onNewChecklist)}
-                  </>,
-                )
-              : null}
-          </div>
 
           {/*
             El commutador del kanban de la IA.
@@ -713,38 +792,7 @@ export function TopBar({
             </button>
           ) : null}
 
-          {/*
-            **El botó hi és sempre, també sense cap llista pinejada** (`docs/14` P8).
-
-            Aquí deia el contrari, seguint `docs/02` §3. El problema d'amagar-lo és que
-            pinejar una llista **no es descobreix enlloc**: qui no n'ha pinejat mai cap no
-            sap que es pot fer, i el control que ho ensenyaria només apareix quan ja ho
-            saps. El prototip ho resol amb un buit que diu on es fa, i és el que hi ha.
-          */}
-          <div style={{ position: 'relative' }}>
-            {round(t('nav.pinned'), 'pinned', <PinIcon />, pinned.length)}
-            {menu === 'pinned'
-              ? menuBox(
-                  pinned.length === 0 ? (
-                    <p
-                      data-testid="pinned-empty"
-                      style={{
-                        margin: 0,
-                        padding: '12px 10px',
-                        fontSize: 12.5,
-                        color: 'var(--ink-faint)',
-                        lineHeight: 1.4,
-                      }}
-                    >
-                      {t('nav.noPinned')}
-                    </p>
-                  ) : (
-                    <>{pinned.map((checklist) => pinnedItem(checklist))}</>
-                  ),
-                )
-              : null}
-          </div>
-
+          {mobile ? null : actions}
           <div style={{ flex: 1 }} />
           {mobile ? null : <PomodoroTrigger />}
           {mobile ? null : profileButton()}
@@ -769,6 +817,7 @@ export function TopBar({
     const triats = seus.filter((project) => projectIds.includes(project.id));
     const key: Menu = `project:${scope.id}`;
     const actiu = activeScopeIds.includes(scope.id);
+    const clients = clientScopes.includes(scope.id);
 
     return (
       <>
@@ -778,7 +827,9 @@ export function TopBar({
           disabled={!actiu}
           aria-expanded={menu === key}
           aria-haspopup="menu"
-          aria-label={t('nav.scopeProjects', { name: scope.name })}
+          aria-label={t(clients ? 'nav.scopeProjects.client' : 'nav.scopeProjects', {
+            name: scope.name,
+          })}
           onClick={() => setMenu(menu === key ? null : key)}
           style={{
             display: 'flex',
@@ -820,7 +871,7 @@ export function TopBar({
                   això es marca quan no hi ha res triat, i clicar-lo torna a aquell estat.
                 */}
                 {checkItem(
-                  t('nav.allProjects'),
+                  t(clients ? 'nav.allProjects.client' : 'nav.allProjects'),
                   triats.length === 0,
                   () => clearScope(scope.id),
                   `scope-projects-${scope.id}-all`,
@@ -863,7 +914,8 @@ export function TopBar({
                   El resum de tasques funciona també sense activar el registre.
                 */}
                 {settings.show_reports === false &&
-                  menuItem(t('reports.title'), () => navigate('/informes'))}
+                  menuItem(t('reports.title'), () => navigate(filteredPath('/informes')))}
+                {!mobile && menuItem(t('shortcuts.title'), onHelp)}
                 {menuItem(t('nav.settings'), () => navigate('/settings'))}
                 {menuItem(t('nav.logout'), () => void logout(), true)}
               </>,

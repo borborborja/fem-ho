@@ -29,7 +29,11 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
@@ -42,6 +46,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -78,9 +83,12 @@ import ho.fem.model.CalendarDate
 import ho.fem.model.CalendarTaskStart
 import ho.fem.model.CalendarTaskSuggestion
 import ho.fem.model.Project
+import ho.fem.model.ProjectSelection
 import ho.fem.model.Scope
+import ho.fem.model.ScopeSettings
 import ho.fem.model.Task
 import ho.fem.model.TaskStatus
+import ho.fem.model.TaskType
 import ho.fem.model.UserProfile
 import ho.fem.calendar.CalendarLabels
 import ho.fem.calendar.AgendaEntry
@@ -591,6 +599,10 @@ private fun InviteScreen(model: AppViewModel, token: String, onDone: () -> Unit)
                     value = password,
                     onValueChange = { password = it },
                     label = { Text(stringResource(R.string.invite_password)) },
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Password,
+                    ),
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("invite-password"),
                 )
@@ -598,6 +610,10 @@ private fun InviteScreen(model: AppViewModel, token: String, onDone: () -> Unit)
                     value = repeat,
                     onValueChange = { repeat = it },
                     label = { Text(stringResource(R.string.invite_repeat)) },
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Password,
+                    ),
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("invite-repeat"),
                 )
@@ -911,6 +927,9 @@ private fun RegisterScreen(model: AppViewModel, instanceName: String, onBack: ()
             singleLine = true,
             visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
             label = { Text(stringResource(R.string.login_password)) },
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                keyboardType = androidx.compose.ui.text.input.KeyboardType.Password,
+            ),
             modifier = Modifier.fillMaxWidth().testTag("register-password"),
         )
 
@@ -1044,10 +1063,11 @@ private fun BoardHost(
     val scopes by model.scopes.collectAsStateWithLifecycle()
     val pending by model.pending.collectAsStateWithLifecycle()
     val syncIssues by model.syncIssues.collectAsStateWithLifecycle()
-    var showSyncIssues by rememberSaveable { mutableStateOf(false) }
+    var showSyncIssues by rememberSaveable(syncIssues.isEmpty()) { mutableStateOf(false) }
     val projects by model.projects.collectAsStateWithLifecycle()
     val people by model.people.collectAsStateWithLifecycle()
     val taskTypes by model.taskTypes.collectAsStateWithLifecycle()
+    val scopeSettings by model.scopeSettings.collectAsStateWithLifecycle()
     val labels by model.labels.collectAsStateWithLifecycle()
 
     // El detall de tasca llegeix etiquetes i tipologies; si no es carreguen aquí, la
@@ -1092,7 +1112,8 @@ private fun BoardHost(
 
     // Els textos es resolen aquí i no dins dels callbacks: `stringResource` és
     // `@Composable` i no es pot cridar des d'una lambda que no ho és.
-    val quickAddError = stringResource(R.string.board_quickadd_scoperequiredprefix)
+    val quickAddError = stringResource(R.string.board_quickadd_scoperequired)
+    val noScopeError = stringResource(R.string.error_scope_required)
     /**
      * El camp anuncia **només el sigil que serveix per a alguna cosa**, amb la mateixa
      * regla que la web: amb un sol àmbit actiu `#` no cal —s'agafa l'únic— i sense ningú
@@ -1145,14 +1166,8 @@ private fun BoardHost(
      * de mirar si el projecte de la tasca és a la llista: una tasca d'un àmbit sense tria
      * hi ha de ser igualment, i una **sense projecte** d'un àmbit amb tria, no.
      */
-    val visible = if (activeProjects.isEmpty()) {
-        perAmbit
-    } else {
-        perAmbit.filter { task ->
-            val teTria = projects.any { it.scopeId == task.scopeId && it.id in activeProjects }
-            if (!teTria) true else task.projectId != null && task.projectId in activeProjects
-        }
-    }
+    val selection = remember(projects, activeProjects) { ProjectSelection(projects, activeProjects) }
+    val visible = perAmbit.filter { selection.visible(it.scopeId, it.projectId) }
 
     val hasDoingTasks = visible.any { it.status == TaskStatus.DOING }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -1179,7 +1194,7 @@ private fun BoardHost(
     val visibleTasks = visible.associateBy { it.id }
     val scheduled = if (aiBoard) emptyList() else scopeSuggestions.filter { item ->
         val task = visibleTasks[item.taskId]
-        (projects.none { it.scopeId == item.scopeId && it.id in activeProjects } || item.projectId in activeProjects) &&
+        selection.visible(item.scopeId, item.projectId) &&
             (task == null || task.status in listOf(TaskStatus.TODO, TaskStatus.INBOX))
     }
     val calendarGroups = scheduled.groupBy { it.column(suggestionTime) }
@@ -1232,16 +1247,10 @@ private fun BoardHost(
     Column(Modifier.fillMaxSize()) {
         TopBar(
             pinned = pinned,
-            /**
-             * **S'obre la tasca que la conté**, no una pantalla de llista.
-             *
-             * A Android les llistes viuen dins de la tasca —no hi ha `Screen.LIST`, i
-             * `docs/03` no en descriu cap—, o sigui que la drecera porta on la llista es
-             * pot llegir i marcar. A la web sí que hi ha pantalla pròpia i el menú hi va.
-             */
-            onOpenList = { id -> pinned.find { it.id == id }?.let { model.openById(it.taskId) } },
+            onOpenList = model::openPinned,
             projects = projects,
             activeProjects = activeProjects,
+            clientScopes = scopeSettings.filterValues { it.projectNoun == "client" }.keys,
             onToggleProject = { model.toggleProject(it) },
             onAllProjects = { model.clearProjectsOfScope(it) },
             scopes = scopes,
@@ -1267,14 +1276,20 @@ private fun BoardHost(
         )
         if (syncIssues.isNotEmpty()) {
             androidx.compose.material3.TextButton(
-                onClick = { showSyncIssues = true },
+                onClick = {
+                    // L'àmbit pot haver canviat les regles mentre no hi havia connexió.
+                    if (syncIssues.any { it.rejectedCreation != null }) model.loadTaskContext()
+                    showSyncIssues = true
+                },
                 modifier = Modifier.testTag("sync-issues"),
             ) {
                 Text(stringResource(R.string.sync_reviewchanges).replace("{count}", syncIssues.size.toString()))
             }
         }
         if (showSyncIssues && syncIssues.isNotEmpty()) {
-            SyncIssuesDialog(syncIssues, model::resolveSyncIssue) { showSyncIssues = false }
+            SyncIssuesDialog(
+                syncIssues, scopeSettings, taskTypes, model::loadTaskContext, model::resolveSyncIssue,
+            ) { showSyncIssues = false }
         }
 
         val lockNoticeContext = androidx.compose.ui.platform.LocalContext.current
@@ -1369,10 +1384,12 @@ private fun BoardHost(
             footer = { status ->
                 QuickAddField(
                     context = QuickAddContext(
-                        scopes = scopes.map { scope ->
+                        scopes = scopes.filter { active.isEmpty() || it.id in active }.map { scope ->
+                            val settings = scopeSettings[scope.id]
                             QuickAddScope(
                                 id = scope.id,
                                 name = scope.name,
+                                taskTypeRequired = settings?.taskTypesEnabled == true && settings.taskTypeRequired,
                                 projects = projects
                                     .filter { it.scopeId == scope.id }
                                     .map { QuickAddProject(it.id, it.name) },
@@ -1381,10 +1398,13 @@ private fun BoardHost(
                         people = people.map { QuickAddPerson(it.id, it.name) },
                         activeScopeIds =
                             if (active.isEmpty()) scopes.map { it.id } else active.toList(),
-                        taskTypes = taskTypes.map { QuickAddTaskType(it.id, it.name, it.scopeId) },
+                        taskTypes = taskTypes.filter { active.isEmpty() || it.scopeId in active }
+                            .map { QuickAddTaskType(it.id, it.name, it.scopeId) },
                     ),
                     placeholder = columnAddLabels[status].orEmpty(),
-                    scopeRequiredLabel = { names -> quickAddError + names },
+                    scopeRequiredLabel = { example ->
+                        if (example.isBlank()) noScopeError else quickAddError.replace("{scope}", example)
+                    },
                     aiModeLabel = { mode ->
                         when (mode) {
                             "assisted" -> assistedLabel
@@ -1395,6 +1415,9 @@ private fun BoardHost(
                     initialText = if (status == TaskStatus.INBOX) quickAddDraft.orEmpty() else "",
                     addLabel = stringResource(R.string.task_new),
                     creationError = stringResource(R.string.board_quickadd_failed),
+                    titleRequiredLabel = stringResource(R.string.task_titlerequired),
+                    typeRequiredLabel = stringResource(R.string.error_task_type_required),
+                    typeUnavailableLabel = stringResource(R.string.task_typeunavailable),
                     draftText = quickAddTexts[status].orEmpty(),
                     onDraftChange = { model.setQuickAddText(status, it) },
                     savingExternally = status in quickAddSaving,
@@ -1495,7 +1518,10 @@ private fun BoardHost(
 @Composable
 private fun SyncIssuesDialog(
     issues: List<ho.fem.data.SyncIssue>,
-    onResolve: (String, Boolean) -> Unit,
+    scopeSettings: Map<String, ScopeSettings>,
+    taskTypes: List<TaskType>,
+    onReload: () -> Unit,
+    onResolve: (String, Boolean, String?) -> Unit,
     onClose: () -> Unit,
 ) {
     androidx.compose.material3.AlertDialog(
@@ -1518,22 +1544,7 @@ private fun SyncIssuesDialog(
                                     if (issue.kind == "conflict") R.string.sync_conflict else R.string.sync_rejected,
                                 ),
                             )
-                            if (issue.canKeepLocal) {
-                                androidx.compose.material3.TextButton(
-                                    onClick = { onResolve(issue.opId, true) },
-                                    modifier = Modifier.testTag("sync-keep-local"),
-                                ) { Text(stringResource(R.string.sync_applymychange)) }
-                            }
-                            androidx.compose.material3.TextButton(
-                                onClick = { onResolve(issue.opId, false) },
-                                modifier = Modifier.testTag("sync-keep-server"),
-                            ) {
-                                Text(
-                                    stringResource(
-                                        if (issue.canKeepLocal) R.string.sync_keepserver else R.string.sync_discardchange,
-                                    ),
-                                )
-                            }
+                            SyncIssueActions(issue, scopeSettings, taskTypes, onReload, onResolve)
                         }
                     }
                 }
@@ -1545,6 +1556,81 @@ private fun SyncIssuesDialog(
             }
         },
     )
+}
+
+@Composable
+private fun SyncIssueActions(
+    issue: ho.fem.data.SyncIssue,
+    scopeSettings: Map<String, ScopeSettings>,
+    taskTypes: List<TaskType>,
+    onReload: () -> Unit,
+    onResolve: (String, Boolean, String?) -> Unit,
+) {
+    val creation = issue.rejectedCreation
+    val scope = creation?.let { scopeSettings[it.scopeId] }
+    val types = taskTypes.filter { it.scopeId == creation?.scopeId }
+    val needsType = scope?.taskTypesEnabled == true && scope.taskTypeRequired &&
+        types.none { it.id == creation?.taskTypeId }
+    var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    val typeId = types.firstOrNull { it.id == selected && needsType }?.id
+    var discarding by rememberSaveable { mutableStateOf(false) }
+
+    if (discarding) {
+        Text(
+            stringResource(R.string.sync_discardlocaltaskconfirm)
+                .replace("{title}", issue.title ?: stringResource(R.string.sync_unknownoperation)),
+        )
+        androidx.compose.material3.TextButton(
+            onClick = { onResolve(issue.opId, false, null) },
+            modifier = Modifier.testTag("sync-confirm-discard"),
+        ) { Text(stringResource(R.string.sync_discardlocaltask)) }
+        androidx.compose.material3.TextButton(
+            onClick = { discarding = false },
+            modifier = Modifier.testTag("sync-cancel-discard"),
+        ) { Text(stringResource(R.string.nav_cancel)) }
+        return
+    }
+    if (issue.canKeepLocal) {
+        if (needsType) {
+            if (types.isEmpty()) {
+                Text(stringResource(R.string.task_typeunavailable))
+                androidx.compose.material3.TextButton(onClick = onReload) {
+                    Text(stringResource(R.string.nav_retry))
+                }
+            } else {
+                Text(stringResource(R.string.task_tasktype))
+                types.forEach { type ->
+                    androidx.compose.material3.FilterChip(
+                        selected = type.id == typeId,
+                        onClick = { selected = type.id },
+                        label = { Text(type.name) },
+                        modifier = Modifier.testTag("sync-task-type-${type.id}"),
+                    )
+                }
+            }
+        }
+        androidx.compose.material3.TextButton(
+            enabled = !needsType || typeId != null,
+            onClick = { onResolve(issue.opId, true, typeId) },
+            modifier = Modifier.testTag("sync-keep-local"),
+        ) { Text(stringResource(R.string.sync_applymychange)) }
+    }
+    androidx.compose.material3.TextButton(
+        onClick = {
+            if (creation != null) discarding = true else onResolve(issue.opId, false, null)
+        },
+        modifier = Modifier.testTag("sync-keep-server"),
+    ) {
+        Text(
+            stringResource(
+                when {
+                    creation != null -> R.string.sync_discardlocaltask
+                    issue.canKeepLocal -> R.string.sync_keepserver
+                    else -> R.string.sync_discardchange
+                },
+            ),
+        )
+    }
 }
 
 @Composable
@@ -1587,11 +1673,11 @@ private fun SubtaskRowLabels.actions(model: AppViewModel, taskId: String, subtas
 private fun TaskDetailSheet(model: AppViewModel) {
     val openTask by model.openTask.collectAsStateWithLifecycle()
     val taskLists by model.openTaskLists.collectAsStateWithLifecycle()
+    val focusChecklistId by model.openChecklistId.collectAsStateWithLifecycle()
+    val scopeSettings by model.scopeSettings.collectAsStateWithLifecycle()
     val openComments by model.openComments.collectAsStateWithLifecycle()
     val openActivity by model.openActivity.collectAsStateWithLifecycle()
     val timezone by model.profileTimezone.collectAsStateWithLifecycle()
-    val openShares by model.openShares.collectAsStateWithLifecycle()
-    val createdShareUrl by model.createdShareUrl.collectAsStateWithLifecycle()
     val openAttachments by model.openAttachments.collectAsStateWithLifecycle()
     val attachmentError by model.attachmentError.collectAsStateWithLifecycle()
     val taskSaveError by model.taskSaveError.collectAsStateWithLifecycle()
@@ -1609,8 +1695,8 @@ private fun TaskDetailSheet(model: AppViewModel) {
     openTask?.let { task ->
         val context = androidx.compose.ui.platform.LocalContext.current
         val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0] ?: Locale.getDefault()
-        val activityTime = remember(locale, timezone) {
-            val zone = runCatching { ZoneId.of(timezone) }.getOrElse { ZoneId.systemDefault() }
+        val zone = remember(timezone) { runCatching { ZoneId.of(timezone) }.getOrElse { ZoneId.systemDefault() } }
+        val activityTime = remember(locale, zone) {
             DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).withLocale(locale).withZone(zone)
         }
         val picker = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -1645,6 +1731,7 @@ private fun TaskDetailSheet(model: AppViewModel) {
         }
         TaskDetail(
             task = task,
+            zone = zone,
             subtasks = taskLists.subtasks,
             checklists = taskLists.checklists,
             projects = projects,
@@ -1657,11 +1744,15 @@ private fun TaskDetailSheet(model: AppViewModel) {
             labels = TaskDetailLabels(
                 title = stringResource(R.string.task_title),
                 description = stringResource(R.string.task_description),
-                project = stringResource(R.string.task_project),
+                project = stringResource(
+                    if (scopeSettings[task.scopeId]?.projectNoun == "client") R.string.task_project_client
+                    else R.string.task_project,
+                ),
                 noProject = stringResource(R.string.task_noproject),
                 dueDate = stringResource(R.string.task_duedate),
                 dueTime = stringResource(R.string.task_duetime),
                 deadline = stringResource(R.string.task_deadline),
+                clearField = stringResource(R.string.task_clearfield),
                 recurrence = stringResource(R.string.task_recurrence),
                 recurrenceNone = stringResource(R.string.task_recurrence_none),
                 recurrenceDaily = stringResource(R.string.task_recurrence_daily),
@@ -1701,24 +1792,6 @@ private fun TaskDetailSheet(model: AppViewModel) {
                 lockWorking = stringResource(R.string.ai_lock_working),
                 takeOverAction = stringResource(R.string.ai_takeover_action),
                 takeOverWhere = stringResource(R.string.ai_takeover_where),
-                share = stringResource(R.string.share_title),
-                sharePermission = stringResource(R.string.share_permission),
-                sharePermissionOptions = listOf(
-                    "view" to stringResource(R.string.share_permission_view),
-                    "check" to stringResource(R.string.share_permission_check),
-                    "comment" to stringResource(R.string.share_permission_comment),
-                ),
-                shareRequireName = stringResource(R.string.share_requirename),
-                sharePassword = stringResource(R.string.share_password),
-                sharePasswordPlaceholder = stringResource(R.string.share_passwordplaceholder),
-                shareExpiresAt = stringResource(R.string.share_expiresat),
-                shareMaxViews = stringResource(R.string.share_maxviews),
-                shareCreate = stringResource(R.string.nav_create),
-                shareCopy = stringResource(R.string.tokens_copy),
-                shareRevoke = stringResource(R.string.share_revoke),
-                shareRevoked = stringResource(R.string.share_revoked),
-                shareOnceWarning = stringResource(R.string.tokens_oncewarning),
-                shareClose = stringResource(R.string.nav_close),
                 attachments = stringResource(R.string.task_attachments),
                 addAttachment = stringResource(R.string.task_addattachment),
                 emptyAttachments = stringResource(R.string.task_empty_attachments),
@@ -1768,7 +1841,6 @@ private fun TaskDetailSheet(model: AppViewModel) {
                 subtasks = stringResource(R.string.task_subtasks),
                 subtaskToggle = stringResource(R.string.checklist_toggleitem),
                 checklists = stringResource(R.string.task_checklists),
-                toggle = stringResource(R.string.sync_complete),
                 save = stringResource(R.string.nav_save),
                 close = stringResource(R.string.nav_close),
                 emptyChecklists = stringResource(R.string.checklist_empty),
@@ -1802,13 +1874,16 @@ private fun TaskDetailSheet(model: AppViewModel) {
             onDelete = { model.deleteTask(task) },
             onTakeOver = { model.takeOver(task, it) },
             onClose = model::closeTask,
-            shares = openShares,
-            createdShareUrl = createdShareUrl,
-            onCreateShare = { permission, requireName, password, expiresAt, maxViews ->
-                model.createTaskShare(task, permission, requireName, password, expiresAt, maxViews)
+            focusChecklistId = focusChecklistId,
+            checklistAction = { checklist ->
+                TextButton(
+                    onClick = { model.togglePinList(task.id, checklist) },
+                    modifier = Modifier.testTag("task-pin-${checklist.id}"),
+                ) {
+                    Text(stringResource(if (checklist.pinned) R.string.checklist_unpinaction else R.string.checklist_pin))
+                }
             },
-            onRevokeShare = model::revokeTaskShare,
-            onCopyToClipboard = model::copyToClipboard,
+            shareContent = { SharePanel(model, task, taskLists.checklists) },
             attachments = openAttachments,
             attachmentError = attachmentError,
             onPickAttachment = { picker.launch("*/*") },
@@ -1835,10 +1910,17 @@ private fun CalendarHost(
 ) {
     val scopes by model.scopes.collectAsStateWithLifecycle()
     val scopeIds by model.activeScopes.collectAsStateWithLifecycle()
+    val projects by model.projects.collectAsStateWithLifecycle()
+    val activeProjects by model.activeProjects.collectAsStateWithLifecycle()
+    val selection = remember(projects, activeProjects) { ProjectSelection(projects, activeProjects) }
     val pending by model.pending.collectAsStateWithLifecycle()
     val tasks by model.tasks.collectAsStateWithLifecycle()
     val calendar by model.calendar.collectAsStateWithLifecycle()
     val calendars by model.calendars.collectAsStateWithLifecycle()
+    val taskTypes by model.taskTypes.collectAsStateWithLifecycle()
+    val pinned by model.pinned.collectAsStateWithLifecycle()
+    val scopeSettings by model.scopeSettings.collectAsStateWithLifecycle()
+    var converting by remember { mutableStateOf<ho.fem.model.InboxEvent?>(null) }
     val profile by model.profile.collectAsStateWithLifecycle()
     val googleChanges by model.deviceGoogleCalendarChanges.collectAsStateWithLifecycle()
     val timezone by model.profileTimezone.collectAsStateWithLifecycle()
@@ -1869,7 +1951,7 @@ private fun CalendarHost(
     val ownedScopes = scopes.filter { it.ownerId == ownerId }.mapTo(mutableSetOf()) { it.id }
     val googleCalendars = calendars.filter { it.sourceProvider == "google" && it.scopeId in ownedScopes }
     val writableCalendars = googleCalendars.filter { it.writable && (scopeIds.isEmpty() || it.scopeId in scopeIds) }
-    var openGoogleEvent by remember { mutableStateOf<ho.fem.model.EventOccurrence?>(null) }
+    var openEvent by remember { mutableStateOf<ho.fem.model.EventOccurrence?>(null) }
     var editGoogleEvent by remember { mutableStateOf(false) }
     var createGoogleEvent by remember { mutableStateOf(false) }
     var deleteGoogleEvent by remember { mutableStateOf(false) }
@@ -1886,13 +1968,15 @@ private fun CalendarHost(
 
     fun googleChangeQueued() {
         queuedGoogleChanges += 1
-        openGoogleEvent = null
+        openEvent = null
         createGoogleEvent = false
         editGoogleEvent = false
         googleSaving = false
         googleFailed = false
     }
 
+    val dateLabel = java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM)
+        .withLocale(java.util.Locale.forLanguageTag(appLocale))
     val labels = CalendarLabels(
         // Els noms surten del CLDR i no del catàleg: `java.time` i `Intl` porten la
         // mateixa base, o sigui que les dues apps diuen el mateix sense escriure-ho dues
@@ -1907,15 +1991,15 @@ private fun CalendarHost(
     val colors = scopes.associate { it.id to palette.scopeColor(it.color) }
     val scopeNames = if (Femho.isEink) scopes.associate { it.id to it.name } else emptyMap()
     val fallback = palette.inkFaint
-    val scopedTasks = if (scopeIds.isEmpty()) tasks else tasks.filter { it.scopeId in scopeIds }
+    val scopedTasks = tasks.filter {
+        (scopeIds.isEmpty() || it.scopeId in scopeIds) && selection.visible(it.scopeId, it.projectId)
+    }
     val agenda = buildList {
         response?.events.orEmpty().forEach { occurrence ->
             val date = CalendarDate.event(occurrence.startsAt, occurrence.allDay, zone) ?: return@forEach
             add(date.day to AgendaEntry(
                 occurrence.summary, colors[occurrence.scopeId] ?: fallback, date.timeLabel, scopeNames[occurrence.scopeId],
-                onOpen = if (occurrence.googleCanEdit) {
-                    { openGoogleEvent = occurrence; googleFailed = false }
-                } else null,
+                onOpen = { openEvent = occurrence; googleFailed = false },
             ))
         }
         scopedTasks.forEach { task ->
@@ -1940,7 +2024,14 @@ private fun CalendarHost(
 
     Column(Modifier.fillMaxSize()) {
         TopBar(
+            pinned = pinned,
+            onOpenList = model::openPinned,
             scopes = scopes,
+            projects = projects,
+            activeProjects = activeProjects,
+            clientScopes = scopeSettings.filterValues { it.projectNoun == "client" }.keys,
+            onToggleProject = model::toggleProject,
+            onAllProjects = model::clearProjectsOfScope,
             active = scopeIds.toSet(),
             pending = pending,
             view = Screen.CALENDAR,
@@ -2030,8 +2121,6 @@ private fun CalendarHost(
                     onSelect = { selectedDay = it.toString() },
                 )
             }
-            val dateLabel = java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM)
-                .withLocale(java.util.Locale.forLanguageTag(appLocale))
             val showEmpty = response?.let { !it.loading && !it.failed } == true
             if (mode == CalendarMode.WEEK) {
                 Text(
@@ -2069,15 +2158,46 @@ private fun CalendarHost(
                     show = stringResource(R.string.inbox_eye_show),
                 ),
                 onOpenTask = model::open,
-                onEventToTask = { model.eventToTask(it, request) },
-                onEventToggle = { model.setEventInInbox(it, visible = !it.inInbox, request = request) },
+                onEventToTask = { event ->
+                    val settings = scopeSettings[event.scopeId]
+                    if (settings?.taskTypesEnabled == true && settings.taskTypeRequired) converting = event
+                    else model.eventToTask(event, request)
+                },
+                onEventToggle = { model.setEventInInbox(it.calendarId, it.uid, it.recurrenceId, !it.inInbox, request) },
                 eventTime = { CalendarDate.event(it.startsAt, it.allDay, zone)?.timeLabel.orEmpty() },
                 taskMetadata = { taskOriginMetadata(it)?.invoke() },
             )
         }
     }
 
-    val editing = openGoogleEvent
+    converting?.let { event ->
+        val types = taskTypes.filter { it.scopeId == event.scopeId }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { converting = null },
+            title = { Text(event.summary) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(stringResource(if (types.isEmpty()) R.string.task_typeunavailable else R.string.error_task_type_required))
+                    types.forEach { type ->
+                        androidx.compose.material3.TextButton(
+                            onClick = {
+                                converting = null
+                                model.eventToTask(event, request, type.id)
+                            },
+                            modifier = Modifier.testTag("calendar-task-type-${type.id}"),
+                        ) { Text(type.name) }
+                    }
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { converting = null }) {
+                    Text(stringResource(R.string.nav_cancel))
+                }
+            },
+        )
+    }
+
+    val editing = openEvent
     if (createGoogleEvent || (editGoogleEvent && editing != null)) {
         GoogleCalendarEventEditor(
             model, selected, zone, writableCalendars, scopes.associate { it.id to it.name },
@@ -2088,25 +2208,60 @@ private fun CalendarHost(
     } else if (editing != null && !deleteGoogleEvent) {
         val duplicate = googleChanges.any { it.eventId == editing.eventId }
         androidx.compose.material3.AlertDialog(
-            onDismissRequest = { if (!googleSaving) openGoogleEvent = null },
+            onDismissRequest = { if (!googleSaving) openEvent = null },
             title = { Text(editing.summary) },
             text = {
-                Column {
-                    editing.location?.takeIf { it.isNotEmpty() }?.let { Text(it) }
-                    if (googleFailed) Text(stringResource(R.string.calendar_google_failed), color = Femho.colors.dangerText)
-                    androidx.compose.material3.TextButton(
-                        enabled = !duplicate && !googleSaving,
-                        onClick = { editGoogleEvent = true },
-                    ) { Text(stringResource(R.string.calendar_google_edit)) }
-                    androidx.compose.material3.TextButton(
-                        enabled = !duplicate && !googleSaving,
-                        onClick = { deleteGoogleEvent = true },
-                    ) { Text(stringResource(R.string.nav_delete)) }
+                Column(
+                    Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    // Les cites locals i subscrites es poden consultar igual que les de Google.
+                    // En una de tot el dia, el final és la primera data que ja no hi pertany.
+                    val start = CalendarDate.event(editing.startsAt, editing.allDay, zone)
+                    val end = CalendarDate.event(editing.endsAt, editing.allDay, zone)
+                    if (start != null) {
+                        val lastDay = if (editing.allDay) end?.day?.minusDays(1) else end?.day
+                        Text(buildString {
+                            append(start.day.format(dateLabel))
+                            start.timeLabel?.let { append(" · ").append(it) }
+                            if (lastDay != null && lastDay > start.day) {
+                                append(" – ").append(lastDay.format(dateLabel))
+                                end?.timeLabel?.let { append(" · ").append(it) }
+                            } else if (lastDay == start.day && start.timeLabel != end?.timeLabel) {
+                                end?.timeLabel?.let { append(" – ").append(it) }
+                            }
+                        })
+                    }
+                    editing.location?.takeIf { it.isNotBlank() }?.let { Text(it) }
+                    editing.description?.takeIf { it.isNotBlank() }?.let { Text(it) }
+                    if (editing.calendarId.isNotBlank()) {
+                        androidx.compose.material3.TextButton(
+                            enabled = !googleSaving,
+                            modifier = Modifier.testTag("calendar-detail-inbox"),
+                            onClick = {
+                                model.setEventInInbox(editing.calendarId, editing.uid, editing.recurrenceId, !editing.inInbox, request)
+                                openEvent = null
+                            },
+                        ) {
+                            Text(stringResource(if (editing.inInbox) R.string.calendar_event_frominbox else R.string.calendar_event_toinbox))
+                        }
+                    }
+                    if (editing.googleCanEdit) {
+                        if (googleFailed) Text(stringResource(R.string.calendar_google_failed), color = Femho.colors.dangerText)
+                        androidx.compose.material3.TextButton(
+                            enabled = !duplicate && !googleSaving,
+                            onClick = { editGoogleEvent = true },
+                        ) { Text(stringResource(R.string.calendar_google_edit)) }
+                        androidx.compose.material3.TextButton(
+                            enabled = !duplicate && !googleSaving,
+                            onClick = { deleteGoogleEvent = true },
+                        ) { Text(stringResource(R.string.nav_delete)) }
+                    }
                 }
             },
             confirmButton = {
-                androidx.compose.material3.TextButton(enabled = !googleSaving, onClick = { openGoogleEvent = null }) {
-                    Text(stringResource(R.string.nav_cancel))
+                androidx.compose.material3.TextButton(enabled = !googleSaving, onClick = { openEvent = null }) {
+                    Text(stringResource(R.string.nav_close))
                 }
             },
         )
@@ -2155,9 +2310,10 @@ private fun TopBar(
      * cosa. Si la llista és buida, el botó no surt (`docs/02` §3).
      */
     pinned: List<Checklist> = emptyList(),
-    onOpenList: (String) -> Unit = {},
+    onOpenList: (Checklist) -> Unit = {},
     projects: List<Project> = emptyList(),
     activeProjects: List<String> = emptyList(),
+    clientScopes: Set<String> = emptySet(),
     onToggleProject: (String) -> Unit = {},
     onAllProjects: (String) -> Unit = {},
 ) {
@@ -2319,107 +2475,14 @@ private fun TopBar(
                         )
                     }
                 }
-                ProjectFilter(scopes, active, projects, activeProjects, onToggleProject, onAllProjects)
+                ProjectFilter(
+                    scopes, active, projects, activeProjects, onToggleProject, onAllProjects, clientScopes,
+                )
             }
         }
 
-        if (pinned.isNotEmpty()) PinnedRow(pinned = pinned, onOpenList = onOpenList)
+        if (pinned.isNotEmpty()) PinnedMenu(pinned, onOpenList)
     }
-}
-
-/**
- * El contingut d'un desplegable és text que ha de ser llegible com a panell;
- * sobre el fons de la pàgina (transparent) el text competeix amb el que hi ha al darrere —
- * i lletres sobre fons 100% transparent no es llegeixen.
- */
-@Composable
-private fun MenuPanel(content: @Composable () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(FemhoShape.card))
-            .background(Femho.colors.cardBg)
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        content()
-    }
-}
-
-/**
- * Les llistes pinejades, desplegables des de la capçalera.
- *
- * **Cada llista diu com va**, no només com es diu: amb quatre pinejades, els noms sols
- * obliguen a entrar a cadascuna per saber quina té feina pendent. És el mateix que fa la
- * web i el que ensenya el prototip.
- */
-@Composable
-private fun PinnedRow(pinned: List<Checklist>, onOpenList: (String) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-
-    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-        Text(
-            text = stringResource(R.string.nav_pinned) + "  (${pinned.size})",
-            color = Femho.colors.inkSoft,
-            fontSize = FemhoText.meta,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier
-                .testTag("pinned-toggle")
-                .then(Modifier.androidClickable { open = !open })
-                .padding(vertical = 6.dp),
-        )
-
-        if (open) {
-            MenuPanel {
-                if (pinned.isEmpty()) {
-                    /**
-                     * **El buit diu on es pinegen** (`docs/14` P8).
-                     *
-                     * Sense això, pinejar una llista no es descobreix enlloc: el control que ho
-                     * ensenyaria només apareixia quan ja sabies que existia.
-                     */
-                    Text(
-                        text = stringResource(R.string.nav_nopinned),
-                        color = Femho.colors.inkFaint,
-                        fontSize = FemhoText.meta,
-                        modifier = Modifier.testTag("pinned-empty").padding(vertical = 6.dp),
-                    )
-                } else {
-                    pinned.forEach { checklist ->
-                        val done = checklist.items.count { it.done }
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .testTag("pinned-${checklist.id}")
-                                .then(Modifier.androidClickable { onOpenList(checklist.id) })
-                                .padding(vertical = 6.dp),
-                        ) {
-                            Text(
-                                // "Tasca · Llista", com als prototips: el nom sol no distingeix
-                                // dues llistes que es diguin igual en tasques diferents.
-                                text = checklist.taskTitle
-                                    ?.takeIf { it.isNotEmpty() }
-                                    ?.let { "${'$'}it · ${'$'}{checklist.name}" }
-                                    ?: checklist.name,
-                                color = Femho.colors.ink,
-                                fontSize = FemhoText.body,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                // Els marcadors del catàleg són `{done}` i `{total}`: es
-                                // substitueixen a mà, com la resta de plantilles d'aquesta app.
-                                text = stringResource(R.string.nav_pinnedprogress)
-                                    .replace("{done}", done.toString())
-                                    .replace("{total}", checklist.items.size.toString()),
-                                color = Femho.colors.inkFaint,
-                                fontSize = FemhoText.meta,
-                            )
-                    }
-                }
-            }
-        }
-    }
-}
 }
 
 // `scopeColor` viu ara a `:core-designsystem` (`Palette.kt`), com a funció pura: els
@@ -2466,8 +2529,6 @@ private fun SettingsHost(model: AppViewModel, serverUrl: String, onBack: () -> U
     val agentCredentials by model.agentCredentials.collectAsStateWithLifecycle()
     val createdAgentToken by model.createdAgentToken.collectAsStateWithLifecycle()
     val agentSkill by model.agentSkill.collectAsStateWithLifecycle()
-    val allShares by model.allShares.collectAsStateWithLifecycle()
-    val allShareAccesses by model.shareAccesses.collectAsStateWithLifecycle()
     val adminUsers by model.adminUsers.collectAsStateWithLifecycle()
     val adminInviteUrl by model.adminInviteUrl.collectAsStateWithLifecycle()
     val adminError by model.adminError.collectAsStateWithLifecycle()
@@ -2480,7 +2541,6 @@ private fun SettingsHost(model: AppViewModel, serverUrl: String, onBack: () -> U
         model.loadCalendars()
         model.loadMailData()
         model.loadAgentManagement()
-        model.loadAllShares()
     }
 
     SettingsScreen(
@@ -2538,7 +2598,6 @@ private fun SettingsHost(model: AppViewModel, serverUrl: String, onBack: () -> U
                 mail = stringResource(R.string.settings_empty_mail),
                 mcp = stringResource(R.string.settings_empty_mcp),
                 ai = stringResource(R.string.settings_empty_ai),
-                shares = stringResource(R.string.settings_empty_shares),
                 profile = stringResource(R.string.settings_empty_profile),
                 admin = stringResource(R.string.settings_empty_admin),
             ),
@@ -2597,6 +2656,9 @@ private fun SettingsHost(model: AppViewModel, serverUrl: String, onBack: () -> U
             currentPassword = stringResource(R.string.settings_currentpassword),
             newPassword = stringResource(R.string.settings_newpassword),
             passwordChanged = stringResource(R.string.settings_passwordchanged),
+            passwordTooShort = stringResource(R.string.error_password_too_short),
+            wrongPassword = stringResource(R.string.error_wrong_password),
+            profileSaved = stringResource(R.string.settings_profilesaved),
             navSave = stringResource(R.string.nav_save),
             // MCP i API
             tokensOnceWarning = stringResource(R.string.tokens_oncewarning),
@@ -2620,11 +2682,13 @@ private fun SettingsHost(model: AppViewModel, serverUrl: String, onBack: () -> U
             agentMcpHasToken = stringResource(R.string.settings_agentmcphastoken),
             agentSkillNoToken = stringResource(R.string.settings_agentskillnotoken),
             create = stringResource(R.string.nav_create),
-            shareAccesses = stringResource(R.string.share_accesses),
-            shareLastAccess = stringResource(R.string.share_lastaccess),
-            shareRevoke = stringResource(R.string.share_revoke),
-            shareRevoked = stringResource(R.string.share_revoked),
             scopeSection = stringResource(R.string.settings_scopesection),
+            hideScope = stringResource(R.string.settings_hidescope),
+            errorGeneric = stringResource(R.string.error_generic),
+            clientName = stringResource(R.string.settings_projectname_client),
+            clientDelete = stringResource(R.string.settings_projectdelete_client),
+            projectDeleteConfirm = stringResource(R.string.settings_projectdeleteconfirm),
+            clientDeleteConfirm = stringResource(R.string.settings_projectdeleteconfirm_client),
             entityProjects = stringResource(R.string.settings_entityprojects),
             entityLabels = stringResource(R.string.settings_entitylabels),
             entityTypes = stringResource(R.string.settings_entitytypes),
@@ -2796,9 +2860,7 @@ private fun SettingsHost(model: AppViewModel, serverUrl: String, onBack: () -> U
         onAgentNewCredential = model::createAgentCredential,
         onRevokeAgentCredential = model::revokeAgentCredential,
         onAgentSkill = model::loadAgentSkill,
-        shares = allShares,
-        shareAccesses = allShareAccesses,
-        onRevokeShare = model::revokeShare,
+        sharesContent = { SharePanel(model) },
         onCreateScope = model::createScope,
         onUpdateScope = model::updateScope,
         onDeleteScope = model::deleteScope,
@@ -3100,28 +3162,32 @@ private fun Section(
 
 @Composable
 private fun SearchHost(model: AppViewModel, onBoard: () -> Unit) {
-    val results by model.searchResults.collectAsStateWithLifecycle()
-    val loading by model.searchLoading.collectAsStateWithLifecycle()
+    val state by model.searchState.collectAsStateWithLifecycle()
     val scopes by model.scopes.collectAsStateWithLifecycle()
-    var query by remember { mutableStateOf("") }
+    val openTask by model.openTask.collectAsStateWithLifecycle()
+    var text by rememberSaveable { mutableStateOf("") }
+    val query = text.trim()
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val clearSearch = stringResource(R.string.search_clear)
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
 
-    // El debounce de 250ms de la web (SearchScreen.tsx:39): no es demana a cada tecla.
-    androidx.compose.runtime.LaunchedEffect(query) {
-        delay(250)
-        val q = query.trim()
-        if (q.length >= 2) model.search(q) else model.clearSearch()
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    LaunchedEffect(query, openTask == null) {
+        if (openTask == null) model.search(query)
+    }
+    DisposableEffect(model) {
+        onDispose { model.clearSearch() }
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(Femho.pageBackground)
-            .verticalScroll(rememberScrollState())
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
-            text = stringResource(R.string.nav_backtoboard),
+            text = stringResource(R.string.nav_back),
             color = Femho.colors.inkSoft,
             fontSize = FemhoText.body,
             modifier = Modifier
@@ -3131,40 +3197,77 @@ private fun SearchHost(model: AppViewModel, onBoard: () -> Unit) {
                 .testTag("search-back"),
         )
         Text(
-            text = stringResource(R.string.nav_search),
+            text = stringResource(R.string.search_title),
             color = Femho.colors.ink,
             fontSize = FemhoText.columnTitle,
             fontWeight = FontWeight.ExtraBold,
         )
 
         androidx.compose.material3.OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
+            value = text,
+            onValueChange = { text = it },
             singleLine = true,
-            placeholder = { Text(stringResource(R.string.nav_search)) },
-            modifier = Modifier.fillMaxWidth().testTag("search-input"),
+            placeholder = { Text(stringResource(R.string.search_placeholder)) },
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { focusManager.clearFocus() }),
+            trailingIcon = if (text.isEmpty()) null else {
+                {
+                    androidx.compose.material3.IconButton(
+                        onClick = {
+                            text = ""
+                            focus.requestFocus()
+                        },
+                        modifier = Modifier.testTag("search-clear").semantics { contentDescription = clearSearch },
+                    ) { Text("×", color = Femho.colors.ink) }
+                }
+            },
+            modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("search-input"),
         )
 
-        when {
-            query.trim().length < 2 -> Unit
-            loading -> Loading()
-            results.isEmpty() -> Text(
-                text = stringResource(R.string.state_empty_search),
-                color = Femho.colors.inkSoft,
-                fontSize = FemhoText.body,
-                modifier = Modifier.testTag("search-empty"),
-            )
-            else -> results.forEach { task ->
-                TaskCard(
-                    title = task.title,
-                    // La pastilla d'àmbit a cada resultat: aquí es barregen tots (la web).
-                    project = scopes.firstOrNull { it.id == task.scopeId }?.name,
-                    time = task.dueTime,
-                    done = task.status == TaskStatus.DONE,
-                    onOpen = { model.open(task) },
-                    modifier = Modifier.testTag("search-result-${'$'}{task.id}"),
-                    extraMetadata = taskOriginMetadata(task),
-                )
+        key(query) {
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().weight(1f).testTag("search-results"),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (state.query == query) {
+                    items(state.results, key = { it.id }) { task ->
+                        TaskCard(
+                            title = task.title,
+                            project = scopes.firstOrNull { it.id == task.scopeId }?.name,
+                            time = task.dueTime,
+                            done = task.status == TaskStatus.DONE,
+                            onOpen = {
+                                focusManager.clearFocus()
+                                model.open(task)
+                            },
+                            modifier = Modifier.testTag("search-result-${task.id}"),
+                            extraMetadata = taskOriginMetadata(task),
+                        )
+                    }
+                }
+                item {
+                    when {
+                        query.length < 2 -> Text(stringResource(R.string.search_hint), color = Femho.colors.inkSoft)
+                        state.query != query || state.loading -> Loading()
+                        state.failed -> {
+                            Text(stringResource(R.string.search_error), color = Femho.colors.inkSoft)
+                            androidx.compose.material3.TextButton(
+                                onClick = { model.search(query, more = state.cursor != null) },
+                                modifier = Modifier.testTag("search-retry"),
+                            ) { Text(stringResource(R.string.nav_retry)) }
+                        }
+                        state.results.isEmpty() -> Text(
+                            text = stringResource(R.string.state_empty_search),
+                            color = Femho.colors.inkSoft,
+                            fontSize = FemhoText.body,
+                            modifier = Modifier.testTag("search-empty"),
+                        )
+                        state.cursor != null -> androidx.compose.material3.TextButton(
+                            onClick = { model.search(query, more = true) },
+                            modifier = Modifier.testTag("search-more"),
+                        ) { Text(stringResource(R.string.search_more)) }
+                    }
+                }
             }
         }
     }

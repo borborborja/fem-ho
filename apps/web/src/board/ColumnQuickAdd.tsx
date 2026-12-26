@@ -7,12 +7,13 @@
  * crear-la i tornar-la a obrir.
  */
 
-import { t, type QuickAddContext, type TaskStatus } from '@fem-ho/contracts';
+import type { EntryContext } from './useQuickAddContext.js';
+import { t, type TaskStatus } from '@fem-ho/contracts';
 import { QuickAdd } from './QuickAdd.js';
 
 export interface ColumnQuickAddProps {
   status: TaskStatus;
-  context: QuickAddContext;
+  context: EntryContext;
   scopes: { id: string; color: string }[];
   draftStorageKey?: string | undefined;
   onCreate: (task: {

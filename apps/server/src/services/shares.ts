@@ -16,7 +16,10 @@
  */
 
 import { randomBytes } from 'node:crypto';
+import { jwtVerify, SignJWT } from 'jose';
 import { sql } from 'kysely';
+import { MIN_SHARE_PASSWORD_LENGTH } from '@fem-ho/contracts';
+import { visibleScopesPredicate } from '../policy/scope-visibility.js';
 import { v7 as uuidv7 } from 'uuid';
 import { dbBool } from '../db/bool.js';
 import type { AuditContext } from '../audit/audited-transaction.js';
@@ -45,7 +48,7 @@ export const MAX_PASSWORD_ATTEMPTS = 5;
  * creixent**: amb això, provar-les totes no és una opció encara que siguin sis
  * caràcters. Una contrasenya d'usuari no té aquesta xarxa i per això n'hi cal més.
  */
-export const MIN_SHARE_PASSWORD_LENGTH = 6;
+export { MIN_SHARE_PASSWORD_LENGTH };
 const LOCK_BASE_MS = 60_000;
 const LOCK_MAX_MS = 60 * 60_000;
 
@@ -55,6 +58,7 @@ export { tokenHmac };
 
 export interface Share {
   id: string;
+  target_title?: string;
   /** Qui el va crear. És en nom de qui llegeix el convidat. */
   created_by: string;
   task_id: string | null;
@@ -147,16 +151,6 @@ export async function createShare(
   }
 
   const hasPassword = input.password !== undefined && input.password !== '';
-  if (hasPassword && input.password!.length < MIN_SHARE_PASSWORD_LENGTH) {
-    throw new PolicyError(
-      'weak-share-password',
-      'Weak password',
-      422,
-      `The link password needs at least ${String(MIN_SHARE_PASSWORD_LENGTH)} characters.`,
-      { min: MIN_SHARE_PASSWORD_LENGTH },
-    );
-  }
-
   const token = generateShareToken();
   const id = uuidv7();
 
@@ -200,11 +194,18 @@ export async function createShare(
   };
 }
 
-/**
- * argon2id, igual que les dels usuaris (docs/10 §3) però sense el mínim d'aquelles: el
- * comprova `createShare` amb el seu propi llindar.
- */
+/** Crear i modificar un enllaç han d'acceptar exactament les mateixes
+ * contrasenyes. El mínim d'un compte és diferent. */
 async function hashSharePassword(plain: string): Promise<string> {
+  if (plain.length < MIN_SHARE_PASSWORD_LENGTH) {
+    throw new PolicyError(
+      'weak-share-password',
+      'Weak password',
+      422,
+      `The link password needs at least ${String(MIN_SHARE_PASSWORD_LENGTH)} characters.`,
+      { min: MIN_SHARE_PASSWORD_LENGTH },
+    );
+  }
   return hashPassword(plain.padEnd(MIN_USER_PASSWORD_PADDING, SHARE_PAD));
 }
 
@@ -243,15 +244,34 @@ async function targetScope(db: MigrationDb, input: CreateShareInput): Promise<st
 export async function listShares(db: MigrationDb, principal: Principal): Promise<Share[]> {
   if (!hasCapability(principal, 'shares:read')) throw missingCapability('shares:read');
 
-  const found = await sql<ShareRow>`
+  // Un enllaç antic ha de poder-se revocar encara que se n'hagi perdut l'accés.
+  // El títol, en canvi, només és per a la sessió que encara pot llegir el contingut.
+  const session =
+    principal.kind === 'user' &&
+    (principal.credentialType === undefined || principal.credentialType === 'session') &&
+    principal.scopeIds === null;
+  const visible = sql`t.deleted_at IS NULL AND s.deleted_at IS NULL AND ${visibleScopesPredicate(principal.userId)}`;
+  const task =
+    session && hasCapability(principal, 'tasks:read')
+      ? sql`(SELECT t.title FROM tasks t JOIN scopes s ON s.id = t.scope_id WHERE t.id = link.task_id AND ${visible})`
+      : sql`NULL`;
+  const list =
+    session && hasCapability(principal, 'checklists:read')
+      ? sql`(SELECT c.name FROM checklists c JOIN tasks t ON t.id = c.task_id
+      JOIN scopes s ON s.id = t.scope_id WHERE c.id = link.checklist_id AND c.deleted_at IS NULL AND ${visible})`
+      : sql`NULL`;
+  const found = await sql<ShareRow & { target_title: string | null }>`
     SELECT id, created_by, task_id, checklist_id, permission, require_name, password_hash,
            expires_at, max_views, view_count, failed_attempts, locked_until, created_at,
-           revoked_at, secret_version
-    FROM shares WHERE created_by = ${principal.userId}
-    ORDER BY created_at DESC
+           revoked_at, secret_version, COALESCE(${task}, ${list}) AS target_title
+    FROM shares link WHERE created_by = ${principal.userId}
+    ORDER BY created_at DESC, id DESC
   `.execute(db);
 
-  return found.rows.map(toShare);
+  return found.rows.map((row) => ({
+    ...toShare(row),
+    ...(row.target_title === null ? {} : { target_title: row.target_title }),
+  }));
 }
 
 export async function revokeShare(
@@ -282,7 +302,7 @@ export async function revokeShare(
  * exactament el mateix que un de bo amb contrasenya.
  */
 export type OpenResult =
-  | { ok: true; share: Share; guestRef: string; guestName: string | null }
+  | { ok: true; share: Share; guestRef: string; guestName: string | null; visit: string }
   | {
       ok: false;
       reason: 'needs_password' | 'needs_name' | 'unavailable' | 'locked';
@@ -291,8 +311,68 @@ export type OpenResult =
 
 export interface OpenShareInput {
   token: string;
+  visit?: string | undefined;
   password?: string | undefined;
   name?: string | undefined;
+}
+
+/**
+ * L'identificador d'accés també es veu als ajustos i per si sol no acredita res.
+ * La pàgina conserva en memòria un comprovant signat per a aquesta visita. El
+ * separem de les credencials d'usuari i el lliguem a la configuració de l'enllaç:
+ * canviar la contrasenya o els permisos exigeix tornar a entrar.
+ */
+function visitKey(row: ShareRow, pepper: string): Uint8Array {
+  const purpose = JSON.stringify([
+    'share-visit',
+    row.id,
+    row.password_hash,
+    !!row.require_name,
+    row.permission,
+  ]);
+  return new TextEncoder().encode(tokenHmac(purpose, pepper, row.secret_version));
+}
+
+async function resumeVisit(
+  ctx: AuditContext,
+  row: ShareRow,
+  visit: string,
+  pepper: string,
+): Promise<OpenResult> {
+  const denied = { ok: false, reason: 'unavailable' } as const;
+  // La consulta de l'accés no és una nova obertura ni canvia el recompte.
+  ctx.noChange();
+  if (row.revoked_at !== null || (row.expires_at !== null && row.expires_at <= ctx.now))
+    return denied;
+  let accessId: string | undefined;
+  try {
+    const { payload } = await jwtVerify(visit, visitKey(row, pepper), {
+      algorithms: ['HS256'],
+      audience: row.id,
+      issuer: 'fem-ho/share',
+      currentDate: new Date(ctx.now),
+      requiredClaims: ['sub', 'exp'],
+    });
+    accessId = payload.sub;
+  } catch {
+    return denied;
+  }
+  if (!accessId) return denied;
+  const found = await sql<{ guest_ref: string; guest_name: string | null }>`
+    SELECT guest_ref, guest_name FROM share_accesses WHERE id = ${accessId} AND share_id = ${row.id}
+  `.execute(ctx.tx);
+  const guest = found.rows[0];
+  if (!guest) return denied;
+  await sql`UPDATE share_accesses SET last_seen = ${ctx.now} WHERE id = ${accessId}`.execute(
+    ctx.tx,
+  );
+  return {
+    ok: true,
+    share: toShare(row),
+    guestRef: guest.guest_ref,
+    guestName: guest.guest_name,
+    visit,
+  };
 }
 
 /**
@@ -326,6 +406,8 @@ export async function openShare(
     ctx.noChange();
     return { ok: false, reason: 'needs_password' };
   }
+
+  if (input.visit !== undefined) return resumeVisit(ctx, row, input.visit, pepper);
 
   if (row.locked_until !== null && row.locked_until > ctx.now) {
     ctx.noChange();
@@ -401,25 +483,44 @@ export async function openShare(
   const guestRef = randomBytes(2).toString('hex');
   const guestName = input.name?.trim() === '' ? null : (input.name?.trim() ?? null);
 
+  // Dues pestanyes poden haver llegit el mateix comptador. La reserva de l'última
+  // visita i la comprovació del límit han de ser la mateixa escriptura.
+  const counted = await sql<{ view_count: number }>`
+    UPDATE shares SET view_count = view_count + 1, failed_attempts = 0, locked_until = NULL
+    WHERE id = ${row.id} AND revoked_at IS NULL
+      AND (expires_at IS NULL OR expires_at > ${ctx.now})
+      AND (max_views IS NULL OR view_count < max_views)
+    RETURNING view_count
+  `.execute(ctx.tx);
+  const views = counted.rows[0]?.view_count;
+  if (views === undefined) {
+    ctx.noChange();
+    return { ok: false, reason: 'needs_password' };
+  }
+
+  const accessId = uuidv7();
   await sql`
     INSERT INTO share_accesses (id, share_id, guest_name, guest_ref, first_seen, last_seen)
-    VALUES (${uuidv7()}, ${row.id}, ${guestName}, ${guestRef}, ${ctx.now}, ${ctx.now})
+    VALUES (${accessId}, ${row.id}, ${guestName}, ${guestRef}, ${ctx.now}, ${ctx.now})
   `.execute(ctx.tx);
 
-  await sql`
-    UPDATE shares SET view_count = view_count + 1, failed_attempts = 0, locked_until = NULL
-    WHERE id = ${row.id}
-  `.execute(ctx.tx);
+  const visit = await new SignJWT({})
+    .setProtectedHeader({ alg: 'HS256' })
+    .setIssuer('fem-ho/share')
+    .setAudience(row.id)
+    .setSubject(accessId)
+    .setExpirationTime(Math.floor(Date.parse(ctx.now) / 1000) + 24 * 60 * 60)
+    .sign(visitKey(row, pepper));
 
   ctx.record({
     entityType: 'share',
     entityId: row.id,
     scopeId: null,
     verb: 'shared',
-    changes: { view_count: { from: row.view_count, to: row.view_count + 1 } },
+    changes: { view_count: { from: views - 1, to: views } },
   });
 
-  return { ok: true, share: toShare(row), guestRef, guestName };
+  return { ok: true, share: toShare({ ...row, view_count: views }), guestRef, guestName, visit };
 }
 
 /** "Extern · Marta" amb nom, "Extern · a4f2" sense (docs/10 §5). */
@@ -465,6 +566,31 @@ export function guestPrincipal(
     source: 'share',
     label: guestLabel(guestName, guestRef),
   };
+}
+
+/**
+ * L'accés a l'àmbit el dona el propietari, però el convidat només pot actuar
+ * sobre allò que s'ha compartit. Es comprova dins la transacció que escriu:
+ * una llista sola mai no dona accés a la conversa de la tasca mare.
+ */
+export async function assertGuestTarget(
+  ctx: AuditContext,
+  principal: Principal,
+  taskId: string,
+  checklistId?: string,
+): Promise<void> {
+  if (principal.kind !== 'guest') return;
+  const target =
+    checklistId === undefined
+      ? sql`task_id = ${taskId} AND permission = 'comment'`
+      : sql`(task_id = ${taskId} OR checklist_id = ${checklistId}) AND permission IN ('check', 'comment')`;
+  const allowed = await sql`
+    SELECT id FROM shares
+    WHERE id = ${principal.shareId ?? null} AND created_by = ${principal.userId}
+      AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ${ctx.now})
+      AND ${target}
+  `.execute(ctx.tx);
+  if (!allowed.rows.length) throw notFound('share', principal.shareId ?? '');
 }
 
 export async function getShare(db: MigrationDb, principal: Principal, id: string): Promise<Share> {
@@ -528,15 +654,7 @@ export async function updateShare(
   if (input.password === null) {
     passwordHash = null;
   } else if (typeof input.password === 'string') {
-    if (input.password.length < MIN_SHARE_PASSWORD_LENGTH) {
-      throw new PolicyError(
-        'password-too-short',
-        'Password too short',
-        422,
-        `La contrasenya de l'enllaç ha de tenir com a mínim ${String(MIN_SHARE_PASSWORD_LENGTH)} caràcters.`,
-      );
-    }
-    passwordHash = await hashPassword(input.password);
+    passwordHash = await hashSharePassword(input.password);
   }
 
   const igual =

@@ -12,19 +12,12 @@
  */
 
 import { useRef, useState } from 'react';
-import { t } from '@fem-ho/contracts';
+import { getLocale, t, type components } from '@fem-ho/contracts';
 import { EmptyState } from '@fem-ho/design-system/femho';
-import { api, ApiError } from './api.js';
+import { api, failureText } from './api.js';
 import { useApi } from './useApi.js';
 
-export interface Attachment {
-  id: string;
-  filename: string;
-  mime_type: string;
-  size_bytes: number;
-  source: string;
-  external_url: string | null;
-}
+type Attachment = components['schemas']['Attachment'];
 
 /** `1,2 MB` en comptes de `1258291`, que no diu res a ningú. */
 function humanSize(bytes: number): string {
@@ -36,7 +29,7 @@ function humanSize(bytes: number): string {
     value /= 1024;
     unit += 1;
   }
-  return `${value.toFixed(value < 10 ? 1 : 0)} ${units[unit] ?? 'GB'}`;
+  return `${value.toLocaleString(getLocale(), { maximumFractionDigits: value < 10 ? 1 : 0 })} ${units[unit] ?? 'GB'}`;
 }
 
 export interface AttachmentsProps {
@@ -53,7 +46,7 @@ export function Attachments({
   parentId,
   readOnly = false,
   label,
-}: AttachmentsProps): React.ReactElement {
+}: AttachmentsProps): React.ReactElement | null {
   const list = useApi<Attachment[]>(`/api/v1/${parent}/${parentId}/attachments`);
   const input = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
@@ -70,6 +63,7 @@ export function Attachments({
    * veure a la prova de navegador, no a cap prova de servidor.
    */
   async function download(id: string, filename: string): Promise<void> {
+    setError(null);
     try {
       const blob = await api.download(`/api/v1/attachments/${id}/content`);
       const url = URL.createObjectURL(blob);
@@ -80,28 +74,45 @@ export function Attachments({
       // Sense això, el blob es queda a memòria fins que es recarregui la pàgina.
       URL.revokeObjectURL(url);
     } catch (problem: unknown) {
-      setError(problem instanceof ApiError ? problem.message : t('task.empty.attachments'));
+      setError(failureText(problem));
     }
   }
 
+  if (readOnly && rows.length === 0 && !list.error) return null;
   return (
     <section style={{ display: 'grid', gap: 6 }} data-testid="task-attachments">
       {label(t('task.attachments'))}
 
-      {rows.length === 0 ? (
+      {list.error ? (
+        <div role="alert">
+          {failureText(list.error)}
+          <button type="button" className="plou-btn" onClick={list.reload}>
+            {t('nav.retry')}
+          </button>
+        </div>
+      ) : list.loading ? (
+        <span role="status">{t('state.loading')}</span>
+      ) : rows.length === 0 ? (
         <EmptyState>{t('task.empty.attachments')}</EmptyState>
       ) : (
         rows.map((row) => (
           <div
             key={row.id}
-            style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5 }}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              fontSize: 12.5,
+              flexWrap: 'wrap',
+              overflowWrap: 'anywhere',
+            }}
           >
             {/*
               Un `ATTACH` que era una URI no té bytes aquí: se n'ensenya l'enllaç a
               l'origen i s'hi diu, perquè "baixar" i "anar a un web de tercers" no són
               el mateix i l'usuari ho ha de saber abans de clicar.
             */}
-            {row.external_url !== null ? (
+            {row.external_url != null ? (
               <a
                 href={row.external_url}
                 target="_blank"
@@ -131,7 +142,7 @@ export function Attachments({
               </button>
             )}
             <span style={{ color: 'var(--ink-soft)' }}>
-              {row.external_url === null ? humanSize(row.size_bytes) : t('task.attachmentLink')}
+              {row.external_url == null ? humanSize(row.size_bytes) : t('task.attachmentLink')}
             </span>
             {!readOnly && (
               <button
@@ -139,9 +150,13 @@ export function Attachments({
                 className="plou-btn plou-btn-ghost"
                 aria-label={t('task.removeAttachment')}
                 onClick={() => {
-                  void api.delete(`/api/v1/attachments/${row.id}`).then(() => {
-                    list.reload();
-                  });
+                  setError(null);
+                  void api
+                    .delete(`/api/v1/attachments/${row.id}`)
+                    .then(() => {
+                      list.reload();
+                    })
+                    .catch((cause: unknown) => setError(failureText(cause)));
                 }}
               >
                 ×
@@ -179,9 +194,7 @@ export function Attachments({
                   list.reload();
                 })
                 .catch((problem: unknown) => {
-                  setError(
-                    problem instanceof ApiError ? problem.message : t('task.empty.attachments'),
-                  );
+                  setError(failureText(problem));
                 })
                 .finally(() => {
                   setBusy(false);

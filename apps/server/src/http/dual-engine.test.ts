@@ -391,6 +391,77 @@ describe.each(MOTORS)('motor $engine', (motor) => {
       expect(opened.json()).toMatchObject({ task: { id: taskId, title, ai_instructions: null } });
     });
 
+    it('els enllaços diferencien la tasca i la llista sense retornar cap URL de convidat', async () => {
+      const taskId = await novaTasca('Preparar el viatge');
+      const list = await api('POST', `/api/v1/tasks/${taskId}/checklists`, { name: 'Equipatge' });
+      const checklistId = list.json<{ id: string }>().id;
+      const link = await api('POST', '/api/v1/shares', { task_id: taskId });
+      const other = await api('POST', '/api/v1/shares', { checklist_id: checklistId });
+      const response = await api('GET', '/api/v1/shares');
+      const data = response.json<{ data: unknown[] }>().data;
+      expect(data).toContainEqual(
+        expect.objectContaining({ task_id: taskId, target_title: 'Preparar el viatge' }),
+      );
+      expect(data).toContainEqual(
+        expect.objectContaining({ checklist_id: checklistId, target_title: 'Equipatge' }),
+      );
+      for (const created of [link, other])
+        expect(response.body).not.toContain(created.json<{ url: string }>().url);
+    });
+
+    it('una única visita cobreix el marcatge i el comentari amb un sol autor extern', async () => {
+      const taskId = await novaTasca('Preparar el dinar');
+      const list = await api('POST', `/api/v1/tasks/${taskId}/checklists`, { name: 'Compra' });
+      const { id: listId } = list.json<{ id: string }>();
+      const item = await api('POST', `/api/v1/checklists/${listId}/items`, { text: 'Pa' });
+      const link = await api('POST', '/api/v1/shares', {
+        task_id: taskId,
+        require_name: true,
+        permission: 'comment',
+        max_views: 1,
+      });
+      const { token, share } = link.json<{ token: string; share: { id: string } }>();
+      const url = `/s/${token}`;
+      const first = await app.inject({ method: 'POST', url, payload: { name: 'Júlia' } });
+      expect(first.statusCode).toBe(200);
+      const { visit } = first.json<{ visit: string }>();
+      const mark = await app.inject({
+        method: 'POST',
+        url: `${url}/items/${item.json<{ id: string }>().id}`,
+        payload: { visit, done: true },
+      });
+      expect(mark.statusCode).toBe(200);
+      const saved = await app.inject({
+        method: 'POST',
+        url: `${url}/comments`,
+        payload: { visit, body: 'Ja el tinc' },
+      });
+      expect(saved.statusCode).toBe(201);
+      expect(saved.json()).toMatchObject({ guest_name: 'Extern · Júlia', body: 'Ja el tinc' });
+      const accesses = await api('GET', `/api/v1/shares/${share.id}/accesses`);
+      expect(accesses.json()).toMatchObject({ data: [{ label: 'Extern · Júlia' }] });
+    });
+
+    it('un límit de visites invàlid no crea ni modifica cap enllaç', async () => {
+      const taskId = await novaTasca('Amb límit');
+      const created = await api('POST', '/api/v1/shares', { task_id: taskId, max_views: 3 });
+      const { id } = created.json<{ share: { id: string } }>().share;
+      for (const invalid of ['moltes', 0, -2, 1.5, 2147483648]) {
+        expect(
+          (await api('POST', '/api/v1/shares', { task_id: taskId, max_views: invalid })).statusCode,
+        ).toBe(422);
+        expect(
+          (await api('PATCH', `/api/v1/shares/${id}`, { max_views: invalid })).statusCode,
+        ).toBe(422);
+      }
+      const links = (await api('GET', '/api/v1/shares')).json<{
+        data: { task_id: string; max_views: number }[];
+      }>();
+      expect(
+        links.data.filter((item) => item.task_id === taskId).map((item) => item.max_views),
+      ).toEqual([3]);
+    });
+
     it('un enllaç que demana nom es crea sense petar', async () => {
       const taskId = await novaTasca('Per compartir');
       const res = await api('POST', '/api/v1/shares', {

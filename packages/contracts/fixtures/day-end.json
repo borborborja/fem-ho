@@ -1,0 +1,8 @@
+[
+  { "zone": "Europe/Madrid", "day": "2027-03-28", "instant": "2027-03-28T21:59:59.999Z" },
+  { "zone": "Europe/Madrid", "day": "2027-10-31", "instant": "2027-10-31T22:59:59.999Z" },
+  { "zone": "America/New_York", "day": "2027-03-14", "instant": "2027-03-15T03:59:59.999Z" },
+  { "zone": "America/New_York", "day": "2027-11-07", "instant": "2027-11-08T04:59:59.999Z" },
+  { "zone": "Asia/Kathmandu", "day": "2028-02-29", "instant": "2028-02-29T18:14:59.999Z" },
+  { "zone": "Pacific/Honolulu", "day": "2026-12-31", "instant": "2027-01-01T09:59:59.999Z" }
+]

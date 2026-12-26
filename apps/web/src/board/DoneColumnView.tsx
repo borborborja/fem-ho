@@ -9,11 +9,8 @@
  * majoria de vegades no fa res ensenya a ignorar-lo.
  */
 
-import { useState } from 'react';
-import { getLocale, monthName, resolveWeekStart, t, weekdayNames } from '@fem-ho/contracts';
-import { useSessionData } from '../app/session.js';
-import { MonthView } from '@fem-ho/design-system/femho';
-import { CalendarIcon } from './CalendarIcon.js';
+import { t } from '@fem-ho/contracts';
+import { BoardDatePicker } from './BoardDatePicker.js';
 
 export interface DoneHeaderProps {
   today: string;
@@ -34,10 +31,6 @@ export function DoneHeader({
   onPickDay,
   onBackToToday,
 }: DoneHeaderProps) {
-  // El mini-calendari segueix la mateixa regla que el gran: idioma i preferència.
-  const weekStart = resolveWeekStart(useSessionData().settings.week_start, getLocale());
-  const [month, setMonth] = useState<Date | null>(null);
-
   const button = (label: React.ReactNode, onClick: () => void, testId: string) => (
     <button
       type="button"
@@ -61,11 +54,13 @@ export function DoneHeader({
 
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 2, position: 'relative' }}>
-      {button(
-        <CalendarIcon />,
-        () => setMonth(month === null ? new Date(`${day}T12:00:00`) : null),
-        'done-calendar',
-      )}
+      <BoardDatePicker
+        testId="done-calendar"
+        value={day}
+        today={today}
+        maxDate={today}
+        onChange={onPickDay}
+      />
       {/*
         Mirant un altre dia, «Netejar» i «Tot avui» no hi són: totes dues parlen d'avui, i
         un botó que no fa res on l'has clicat és pitjor que un que no hi és.
@@ -78,45 +73,6 @@ export function DoneHeader({
           {hasActiveClear ? button(t('board.done.showAllToday'), onShowAll, 'done-show-all') : null}
         </>
       )}
-
-      {month !== null ? (
-        <div
-          style={{
-            position: 'absolute',
-            top: 26,
-            right: 0,
-            zIndex: 40,
-            width: 260,
-            padding: 12,
-            background: 'var(--card-bg)',
-            border: '1px solid var(--card-border)',
-            borderRadius: 14,
-            boxShadow: 'var(--card-shadow)',
-          }}
-        >
-          <MonthView
-            year={month.getFullYear()}
-            month={month.getMonth()}
-            monthLabel={monthName(getLocale(), month.getMonth())}
-            weekStart={weekStart}
-            weekdayLabels={{
-              days: weekdayNames(getLocale(), weekStart),
-              prevLabel: t('calendar.prevMonth'),
-              nextLabel: t('calendar.nextMonth'),
-            }}
-            today={today}
-            selectedDate={day}
-            // Què vas fer demà no vol dir res.
-            maxDate={today}
-            onPrev={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}
-            onNext={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}
-            onSelect={(date) => {
-              setMonth(null);
-              onPickDay(date);
-            }}
-          />
-        </div>
-      ) : null}
     </div>
   );
 }

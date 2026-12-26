@@ -307,10 +307,7 @@ data class Board(val columns: List<BoardColumn> = emptyList()) {
 }
 
 /**
- * Una pàgina de resultats de la cerca (`GET /api/v1/search`).
- *
- * El mateix `TaskPage` de la web (openapi.yaml:5923): l'app només en fa servir la
- * primera pàgina, amb `limit=8`, i els altres camps no cal ni llegir-los.
+ * Una pàgina de la cerca. El cursor és opac i s'envia tal com arriba.
  */
 @Serializable
 data class TaskPage(
@@ -374,6 +371,7 @@ data class AuthTokens(
  */
 @Serializable
 data class UserSettingsView(
+    val gravatar: Boolean = true,
     @SerialName("scope_mode") val scopeMode: String? = null,
     @SerialName("done_cleared_at") val doneClearedAt: String? = null,
     @SerialName("doing_auto_stop_minutes") val doingAutoStopMinutes: Int? = null,
@@ -457,6 +455,10 @@ data class Comment(
     val id: String,
     @SerialName("task_id") val taskId: String,
     @SerialName("author_id") val authorId: String? = null,
+    // Els comentaris externs ja vénen amb una etiqueta pseudònima. La podem
+    // conservar a la mateixa columna on la base local desa el nom de qui parla.
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.json.JsonNames("guest_name")
     @SerialName("author_name") val authorName: String? = null,
     @SerialName("agent_id") val agentId: String? = null,
     val body: String,
@@ -695,6 +697,8 @@ data class Calendar(
 @Serializable
 data class ShareSummary(
     val id: String,
+    @SerialName("target_title") val targetTitle: String? = null,
+    @SerialName("created_at") val createdAt: String? = null,
     @SerialName("task_id") val taskId: String? = null,
     @SerialName("checklist_id") val checklistId: String? = null,
     val permission: SharePermission = SharePermission.VIEW,
@@ -702,7 +706,9 @@ data class ShareSummary(
     @SerialName("has_password") val hasPassword: Boolean = false,
     @SerialName("expires_at") val expiresAt: String? = null,
     @SerialName("max_views") val maxViews: Int? = null,
-    val views: Int = 0,
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.json.JsonNames("views")
+    @SerialName("view_count") val views: Int = 0,
     @SerialName("revoked_at") val revokedAt: String? = null,
 )
 
@@ -718,12 +724,13 @@ data class ShareAccess(
  * La resposta de crear un enllaç compartit.
  *
  * L'URL sencer va aquí i enlloc més: del `token_hmac` no se'n pot treure (docs/10 §6).
- * Els camps extra (el `share` complet) s'ignoren gràcies a `ignoreUnknownKeys`.
+ * L'identificador permet amagar l'URL en revocar aquest mateix enllaç.
  */
 @Serializable
 data class ShareCreated(
     val url: String,
     val token: String = "",
+    val share: ShareSummary? = null,
 )
 
 /** El preview d'un convit d'àmbit, per mirar-lo abans d'acceptar (docs/10). */
@@ -746,6 +753,9 @@ data class ScopeSettings(
     @SerialName("long_session_hours") val longSessionHours: Int = 8,
     @SerialName("project_noun") val projectNoun: String = "project",
     @SerialName("task_types_enabled") val taskTypesEnabled: Boolean = false,
+    @SerialName("task_type_required") val taskTypeRequired: Boolean = false,
+    // Només la resposta conjunta inclou la clau de l'àmbit.
+    @SerialName("scope_id") val scopeId: String? = null,
 )
 
 @Serializable

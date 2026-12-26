@@ -22,18 +22,22 @@ banda.
 
 ## 2 · Crear l'enllaç
 
-Diàleg `ShareDialog` des del modal de tasca o des d'una llista:
+A la web es crea des de la fitxa de la tasca o des de la llista. A Android
+es tria la destinació dins la fitxa.
 
 | Opció | Valors |
 | --- | --- |
-| Què | La tasca sencera, o una llista concreta |
-| Permís | **Veure** · **Marcar** · **Comentar** |
-| Caducitat | Cap · 24 h · 7 dies · 30 dies · data concreta |
-| Contrasenya | Opcional |
+| Destinació | La tasca sencera o una llista concreta |
+| Permís de tasca | Només mirar, marcar ítems o marcar i comentar |
+| Permís de llista | Només mirar o marcar ítems |
+| Caducitat | Sense límit o fins al final del dia escollit en el fus del perfil |
+| Contrasenya | Opcional, amb un mínim de sis caràcters |
 | Demanar nom | Sí o no |
-| Límit de visites | Opcional |
+| Límit de visites | Sense límit o un enter entre 1 i 2.147.483.647 |
 
-**No hi ha permís d'edició.** Un convidat anònim marca ítems i comenta; no reescriu tasques (D10).
+La persona convidada només pot actuar sobre la destinació compartida.
+Compartir una llista no dona accés a les altres llistes de la tasca ni a
+la seva conversa. El permís de comentar no permet editar la tasca (D10).
 
 L'enllaç generat:
 
@@ -53,20 +57,25 @@ Tres coses que no són opcionals:
 
 **No hi ha cap columna d'IP enlloc.** És una decisió de privadesa deliberada. Els accessos es registren amb un identificador pseudònim (`guest_ref`), no amb dades de xarxa.
 
-**La contrasenya del compartit es xifra amb argon2id**, igual que les dels usuaris.
+**De la contrasenya del compartit se'n desa un resum Argon2id**, igual que de les dels usuaris.
 
 ---
 
 ## 4 · Entrar-hi
 
-1. El convidat obre l'enllaç.
-2. Si té contrasenya, es demana. Si demana nom, es demana.
-3. En encertar, s'emet una **sessió de convidat de vida curta, limitada a aquest enllaç**. No és una sessió d'usuari i no serveix per a res més.
-4. El convidat veu el contingut i pot fer el que el permís deixi.
+1. `GET /s/<token>` carrega la pàgina pública. Obrir una previsualització de l'URL sense executar l'aplicació no consumeix cap visita.
+2. La pàgina demana accés amb `POST /s/<token>`. Si cal, recull la contrasenya i el nom. Només una entrada correcta incrementa el comptador.
+3. Amb el contingut es lliura un comprovant de visita signat. Es manté en memòria a la pàgina oberta i té una durada màxima de 24 hores. Tornar a carregar la pàgina inicia una visita nova.
+4. Per marcar un ítem o enviar un comentari, la pàgina presenta el comprovant de la mateixa visita. El servidor torna a comprovar la destinació, els permisos, la caducitat i la revocació. Fins i tot una visita única permet fer més d'una acció autoritzada.
+5. Revocar l'enllaç talla l'accés. Canviar la contrasenya, el permís o el requisit de nom obliga a tornar a entrar.
 
-**No es filtra si un enllaç existeix.** Un token inventat i un de revocat donen exactament la mateixa resposta i triguen el mateix. Si un dona 404 i l'altre demana contrasenya, es poden enumerar enllaços.
+La pàgina pública no utilitza la sessió personal del navegador. Un enllaç
+inventat, revocat, caducat o amb les visites esgotades dona la mateixa
+resposta en demanar una visita nova.
 
-**Bloqueig per força bruta**: 5 intents per 15 minuts, i `locked_until` amb espera creixent. Es compta per enllaç, no per IP.
+**Bloqueig d'intents**. Després de cinc contrasenyes errònies s'aplica una
+espera creixent d'un minut fins a una hora. El recompte es fa per enllaç.
+Un accés correcte posa a zero el comptador d'errors.
 
 **Fuita per referent**: la pàgina compartida va amb `Referrer-Policy: no-referrer`. Sense això, si el convidat clica un enllaç extern, el token viatja a la capçalera de referent d'un servidor de tercers.
 
@@ -89,11 +98,14 @@ Marcar un ítem des d'un enllaç compartit **escriu a les dades reals** i deixa 
 
 ## 6 · Ajustos → Compartits
 
-Brief línia 60. Taula amb: a què apunta, permís, si té contrasenya, caducitat, visites, últim accés, i qui hi ha entrat.
+La web i Android mostren la destinació, el permís, la protecció amb
+contrasenya, la caducitat i les visites. S'hi pot consultar l'historial
+d'accessos i revocar un enllaç amb confirmació. Si una petició falla,
+es pot tornar a provar.
 
-Accions: editar la configuració, revocar, i copiar l'enllaç de nou — **només si no s'ha perdut**, perquè el token no es pot recuperar del hash. Si l'usuari el perd, ha de crear-ne un de nou. Cal dir-l'hi clarament en crear-lo.
-
-Els enllaços caducats es mostren en gris amb l'etiqueta "Caducat" fins que es netegin.
+El títol només es mostra mentre el compte conserva l'accés a la destinació.
+L'URL completa es pot copiar quan es crea l'enllaç. Si s'ha perdut, cal
+crear-ne un altre. L'historial no conté ni el token ni la contrasenya.
 
 ---
 
@@ -120,6 +132,11 @@ Les mitigacions, i cap és opcional:
 ## 8 · Seguretat general
 
 ### Contrasenyes i sessions
+
+El canvi de contrasenya del compte demana l'actual i com a mínim deu
+caràcters per a la nova. Conserva la sessió que ha confirmat el canvi i
+revoca les altres sessions del compte. El servidor identifica la sessió
+a partir de la credencial autenticada.
 
 argon2id amb paràmetres fixats en fer l'scaffold. Mínim 10 caràcters, sense regles d'estil absurdes, i comprovació contra una llista de contrasenyes filtrades si es pot fer localment.
 

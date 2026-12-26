@@ -33,6 +33,7 @@ import ho.fem.model.Person
 import ho.fem.model.PomodoroSnapshot
 import ho.fem.model.Project
 import ho.fem.model.Scope
+import ho.fem.model.ScopeKind
 import ho.fem.model.ScopeSettings
 import ho.fem.model.Session
 import ho.fem.model.SessionEntry
@@ -49,10 +50,14 @@ import ho.fem.model.UserProfile
 import ho.fem.model.UserSettingsView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -73,6 +78,9 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+
+@Serializable
+private data class DataPage<T>(val data: List<T>)
 
 /**
  * El client de l'API. docs/05.
@@ -349,8 +357,39 @@ class FemhoApi(
     suspend fun profile(): UserProfile = get("/api/v1/auth/me")
     suspend fun scopes(): List<Scope> = get("/api/v1/scopes")
     suspend fun projects(): List<Project> = get("/api/v1/projects")
-    suspend fun people(): List<Person> = runCatching { get<List<Person>>("/api/v1/admin/users") }
-        .getOrElse { emptyList() }
+
+    /** La llista d'assignables també ha de funcionar per a qui no administra la instància. */
+    suspend fun people(scopes: List<Scope>): List<Person> {
+        val me = try {
+            profile()
+        } catch (_: IOException) {
+            // Si el perfil no ha arribat, el tauler conserva el directori que ja tenia a Room.
+            return emptyList()
+        }
+        if (me.role == "admin") {
+            try {
+                return get("/api/v1/admin/users")
+            } catch (_: IOException) {
+                // Si ha canviat el rol, continuem amb els àmbits que encara es poden consultar.
+            }
+        }
+        val members = coroutineScope {
+            scopes.filter { it.kind == ScopeKind.COLLECTIVE }.map { scope ->
+                async {
+                    try {
+                        scopeMembers(scope.id).mapNotNull { member ->
+                            val id = member["user_id"] as? String ?: return@mapNotNull null
+                            val name = member["name"] as? String ?: return@mapNotNull null
+                            Person(id, name)
+                        }
+                    } catch (_: IOException) {
+                        emptyList()
+                    }
+                }
+            }.awaitAll().flatten()
+        }
+        return (listOf(Person(me.id, me.name)) + members).distinctBy { it.id }
+    }
 
     suspend fun board(scopeIds: List<String>, projectId: String?): Board {
         val query = buildList {
@@ -408,6 +447,8 @@ class FemhoApi(
         assigneeIds: List<String>,
         /** D'on ve, si ve d'una cita: calendari, uid i ocurrència. */
         sourceEvent: Triple<String, String, String?>? = null,
+        dueDate: String? = null,
+        taskTypeId: String? = null,
     ): Task = post(
         "/api/v1/tasks",
         buildMap {
@@ -416,6 +457,8 @@ class FemhoApi(
             put("title", title)
             if (projectId != null) put("project_id", projectId)
             if (assigneeIds.isNotEmpty()) put("assignee_ids", assigneeIds)
+            if (dueDate != null) put("due_date", dueDate)
+            if (taskTypeId != null) put("task_type_id", taskTypeId)
             if (sourceEvent != null) {
                 put(
                     "source_event",
@@ -454,14 +497,8 @@ class FemhoApi(
     suspend fun agents(): List<Agent> =
         runCatching { get<List<Agent>>("/api/v1/ai/agents") }.getOrDefault(emptyList())
 
-    /**
-     * Les llistes que aquest usuari té pinejades.
-     *
-     * **Buit si la crida falla**, com els agents: el menú de la xinxeta és una drecera, i
-     * una capçalera que peta perquè una drecera no ha respost seria pitjor que no tenir-la.
-     */
-    suspend fun pinnedChecklists(): List<Checklist> =
-        runCatching { get<List<Checklist>>("/api/v1/pinned-checklists") }.getOrDefault(emptyList())
+    /** Un error de xarxa no equival a haver despinejat totes les llistes. */
+    suspend fun pinnedChecklists(): List<Checklist> = get("/api/v1/pinned-checklists")
 
     /** Pinejar és **per usuari** (P1): `POST` pineja, `DELETE` despineja. */
     suspend fun setChecklistPin(checklistId: String, pinned: Boolean): String =
@@ -691,7 +728,7 @@ class FemhoApi(
 
     // ------------------------------------------------------------------ Compartits
 
-    suspend fun shares(): List<ShareSummary> = get("/api/v1/shares")
+    suspend fun shares(): List<ShareSummary> = get<DataPage<ShareSummary>>("/api/v1/shares").data
 
     suspend fun createShare(
         taskId: String? = null,
@@ -701,7 +738,7 @@ class FemhoApi(
         password: String? = null,
         expiresAt: String? = null,
         maxViews: Int? = null,
-    ): ShareCreated = post("/api/v1/shares", buildMap {
+    ): ShareCreated = post<ShareCreated>("/api/v1/shares", buildMap {
         if (taskId != null) put("task_id", taskId)
         if (checklistId != null) put("checklist_id", checklistId)
         put("permission", permission)
@@ -709,9 +746,13 @@ class FemhoApi(
         if (password != null) put("password", password)
         if (expiresAt != null) put("expires_at", expiresAt)
         if (maxViews != null) put("max_views", maxViews)
-    })
+    }).let { result ->
+        // Sense una URL pública configurada, el servidor torna només /s/…
+        if (result.url.startsWith("/s/")) result.copy(url = url(result.url)) else result
+    }
 
-    suspend fun shareAccesses(id: String): List<ShareAccess> = get("/api/v1/shares/$id/accesses")
+    suspend fun shareAccesses(id: String): List<ShareAccess> =
+        get<DataPage<ShareAccess>>("/api/v1/shares/$id/accesses").data
 
     suspend fun updateShare(id: String, permission: String? = null, requireName: Boolean? = null, password: String? = null, expiresAt: String? = null, maxViews: Int? = null): ShareSummary =
         patch("/api/v1/shares/$id", buildMap {
@@ -967,7 +1008,7 @@ class FemhoApi(
 
     suspend fun taskTypes(scopeId: String? = null): List<TaskType> {
         val query = if (scopeId != null) "?scope_id=$scopeId" else ""
-        return get("/api/v1/task-types$query")
+        return get<DataPage<TaskType>>("/api/v1/task-types$query").data
     }
 
     suspend fun createTaskType(scopeId: String, name: String, color: String? = null, required: Boolean = false): TaskType =
@@ -1019,6 +1060,9 @@ class FemhoApi(
     suspend fun deleteScope(id: String) {
         raw("DELETE", "/api/v1/scopes/$id", null, authenticated = true)
     }
+
+    suspend fun allScopeSettings(): List<ScopeSettings> =
+        get<DataPage<ScopeSettings>>("/api/v1/scopes/settings").data
 
     suspend fun scopeSettings(scopeId: String): ScopeSettings = get("/api/v1/scopes/$scopeId/settings")
 
@@ -1223,10 +1267,11 @@ class FemhoApi(
 
     // ------------------------------------------------------------------ Cerca
 
-    /** La primera pàgina de la cerca, amb el límit que demana la pantalla (8). */
-    suspend fun search(q: String, limit: Int? = null): TaskPage {
-        val query = "?q=${java.net.URLEncoder.encode(q, "UTF-8")}" +
-            (if (limit != null) "&limit=$limit" else "")
+    suspend fun search(q: String, limit: Int? = null, cursor: String? = null): TaskPage {
+        fun encode(value: String) = java.net.URLEncoder.encode(value, "UTF-8")
+        val query = "?q=${encode(q)}" +
+            (if (limit != null) "&limit=$limit" else "") +
+            (if (cursor != null) "&cursor=${encode(cursor)}" else "")
         return get("/api/v1/search$query")
     }
 

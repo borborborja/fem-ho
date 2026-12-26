@@ -113,6 +113,12 @@ export function localDayBounds(timezone: string, date: PlainDate): DayBounds {
   return { startUTC: start.toISOString(), endUTC: next.toISOString() };
 }
 
+/** Una data límit sense hora inclou tot el dia local, fins i tot si canvia el fus. */
+export function lastInstantOfDay(timezone: string, date: PlainDate): Instant {
+  const { endUTC } = localDayBounds(timezone, date);
+  return new Date(Date.parse(endUTC) - 1).toISOString();
+}
+
 /** La data local que correspon a un instant, al fus donat. */
 export function localDateOf(timezone: string, at: Date): PlainDate {
   const fmt = new Intl.DateTimeFormat('en-CA', {

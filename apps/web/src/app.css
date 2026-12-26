@@ -11,6 +11,7 @@
  */
 
 html {
+  --app-gutter: 28px;
   min-height: 100%;
   background: var(--page-bg);
   background-attachment: fixed;
@@ -58,6 +59,10 @@ button {
 
 /* La disposició canvia amb l'amplada, abans que React mogui els controls de fila. */
 @media (max-width: 860px) {
+  html {
+    --app-gutter: clamp(12px, 4vw, 22px);
+  }
+
   .topbar-layout {
     flex-direction: column;
     align-items: stretch;
@@ -66,7 +71,7 @@ button {
   }
 
   .topbar-brand-row {
-    gap: 8px;
+    gap: clamp(4px, 1.7vw, 8px);
   }
 
   .topbar-controls {
@@ -1000,4 +1005,647 @@ button {
 }
 .task-time-badge[data-running='true'] {
   color: var(--ink);
+}
+
+.femho-palette {
+  margin: 12dvh auto auto;
+  padding: 0;
+  background: var(--panel-bg);
+  color: var(--ink);
+  width: min(520px, calc(100vw - 24px));
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-dialog);
+  overflow: hidden;
+}
+
+.femho-palette::backdrop {
+  background: var(--scrim);
+}
+
+.femho-palette input {
+  width: 100%;
+  border: none;
+  background: transparent;
+  font: inherit;
+  font-size: 16px;
+  padding: 16px 18px;
+  color: var(--ink);
+  box-sizing: border-box;
+  outline-offset: -3px;
+}
+
+.femho-palette [role='listbox'] {
+  max-height: min(340px, 60dvh);
+  overflow-y: auto;
+  border-top: 1px solid var(--card-border);
+}
+
+.femho-palette p {
+  margin: 0;
+  padding: 16px;
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.femho-palette [role='group'] p {
+  padding: 10px 16px 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.femho-palette [role='option'] {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 11px 16px;
+  border: none;
+  cursor: pointer;
+  font: inherit;
+  font-size: 14px;
+  color: var(--ink);
+  background: transparent;
+  overflow-wrap: anywhere;
+}
+
+.femho-palette [role='option'][aria-selected='true'] {
+  background: var(--ghost-bg);
+  box-shadow: inset 3px 0 var(--brand-ink);
+}
+
+.femho-shortcuts {
+  display: grid;
+  gap: 7px;
+  max-height: 65dvh;
+  overflow-y: auto;
+  padding: 8px 0;
+}
+
+.femho-shortcuts > span {
+  display: grid;
+  grid-template-columns: 72px 1fr;
+  align-items: center;
+}
+
+.femho-shortcuts kbd {
+  background: var(--tag-bg);
+  justify-self: start;
+  border-radius: 6px;
+  padding: 2px 6px;
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.topbar-search {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid var(--card-border);
+  background: var(--tag-bg);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.topbar-search[aria-pressed='true'] {
+  background: var(--panel-bg);
+  color: var(--brand-ink);
+  border-color: currentColor;
+}
+
+.calendar-toolbar,
+.calendar-navigation {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.calendar-toolbar {
+  justify-content: space-between;
+}
+
+.calendar-navigation {
+  gap: 2px;
+}
+
+.calendar-navigation button {
+  min-height: 36px;
+  min-width: 36px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 100px;
+  background: var(--ghost-bg);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.calendar-navigation button[aria-label] {
+  font-size: 20px;
+}
+
+.calendar-detail {
+  padding: 0;
+  width: min(460px, calc(100vw - 28px));
+  max-height: 88dvh;
+  overflow: auto;
+  background: var(--panel-bg);
+  color: var(--ink);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-dialog);
+  overflow-wrap: anywhere;
+}
+
+.calendar-detail::backdrop {
+  background: var(--scrim);
+}
+
+.calendar-detail > div {
+  padding: 22px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  font-size: 14px;
+}
+
+.calendar-detail h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.calendar-detail > div > span,
+.calendar-inbox-state {
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+
+.calendar-inbox-state {
+  border-radius: 10px;
+  background: var(--tag-bg);
+  padding: 8px 10px;
+}
+
+@media (max-width: 860px) {
+  .calendar-navigation button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
+.board-date-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  padding: 2px 6px;
+  min-width: 28px;
+  border: none;
+  border-radius: 8px;
+  color: var(--ink-soft);
+  background: transparent;
+  cursor: pointer;
+}
+
+.board-date-trigger::after {
+  content: '';
+  position: absolute;
+  inset: -5px 0;
+}
+
+.board-date-trigger:hover,
+.board-date-trigger[aria-expanded='true'] {
+  background: var(--tag-bg);
+}
+
+.board-date-picker {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 0;
+  border: none;
+  width: min(340px, calc(100vw - 24px));
+  max-width: none;
+  max-height: calc(100dvh - 24px);
+  border-radius: var(--radius-card);
+  color: var(--ink);
+  background: var(--panel-bg);
+  box-shadow: var(--shadow-dialog);
+}
+
+.board-date-picker::backdrop {
+  background: var(--dialog-backdrop);
+}
+
+.calendar-layout {
+  display: grid;
+  gap: 20px;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+
+.calendar-layout > * {
+  min-width: 0;
+}
+
+.calendar-week-range {
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+@media (min-width: 861px) {
+  .calendar-layout[data-rail='left'] {
+    grid-template-columns: 340px minmax(0, 1fr);
+  }
+
+  .calendar-layout[data-rail='left'] > :last-child {
+    grid-area: 1 / 1;
+  }
+
+  .calendar-layout[data-rail='right'] {
+    grid-template-columns: minmax(0, 1fr) 340px;
+  }
+}
+
+.task-field-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.task-editor .plou-input,
+.task-field-pair > label {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.task-editor-footer {
+  position: sticky;
+  bottom: -18px;
+  padding: 12px 0 18px;
+  margin-bottom: -18px;
+  border-top: 1px solid var(--card-border);
+  background: var(--panel-bg);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.task-error {
+  flex-basis: 100%;
+  color: var(--danger-text);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 540px) {
+  .task-field-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .femho-delete-dialog-actions {
+    flex-wrap: wrap;
+  }
+}
+
+.task-dialog {
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-card);
+  color: var(--ink);
+  background: var(--panel-bg);
+  width: min(560px, calc(100vw - 32px));
+  margin: auto;
+  max-width: none;
+  max-height: 92dvh;
+}
+
+.task-dialog::backdrop,
+dialog[data-testid='share-dialog']::backdrop {
+  background: var(--dialog-backdrop);
+}
+
+.task-editor {
+  scroll-padding-bottom: 90px;
+  overflow-wrap: anywhere;
+}
+
+.task-editor * {
+  min-width: 0;
+}
+
+.task-editor-title:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 4px;
+  border-radius: 6px;
+}
+
+.task-editor-actions {
+  margin-inline-start: auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 9px;
+}
+
+@media (max-width: 430px) {
+  .task-editor-actions {
+    gap: 6px;
+  }
+
+  .task-editor-actions .plou-btn {
+    font-size: 13px;
+    padding-inline: 10px;
+  }
+}
+
+.checklist-dialog {
+  box-sizing: border-box;
+  width: min(440px, calc(100vw - 32px));
+  max-width: none;
+  padding: 0;
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-card);
+  color: var(--ink);
+  background: var(--panel-bg);
+  box-shadow: var(--shadow-dialog);
+  overflow-wrap: anywhere;
+}
+
+.checklist-dialog::backdrop {
+  background: var(--dialog-backdrop);
+}
+
+.checklist-dialog form,
+.checklist-dialog fieldset,
+.checklist-dialog label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+
+.checklist-dialog form {
+  padding: 22px;
+}
+
+.checklist-dialog fieldset,
+.checklist-dialog h2,
+.checklist-dialog p {
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  border: 0;
+}
+
+.checklist-dialog h2 {
+  font-size: 19px;
+  line-height: 1.25;
+}
+
+.checklist-dialog p {
+  color: var(--ink-soft);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.checklist-dialog label {
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.checklist-parent-mode {
+  display: flex;
+  padding: 3px;
+  gap: 4px;
+  border-radius: 30px;
+  background: var(--ghost-bg);
+}
+
+.checklist-parent-mode button {
+  flex: 1;
+  cursor: pointer;
+  min-height: 38px;
+  border: none;
+  background: transparent;
+  color: var(--ink-soft);
+  border-radius: 30px;
+  font: inherit;
+  font-size: 13px;
+}
+
+.checklist-parent-mode button[aria-pressed='true'] {
+  background: var(--panel-bg);
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.checklist-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.checklist-add {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding-top: 10px;
+  gap: 8px;
+}
+
+:is(.checklist-dialog, .checklist-add, .checklist-actions) .plou-input {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+@media (max-width: 430px) {
+  .checklist-actions .plou-btn,
+  .checklist-add .plou-btn {
+    font-size: 13px;
+    padding-inline: 12px;
+  }
+}
+
+.checklist-parent-link {
+  margin-top: 6px;
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+
+.checklist-parent-link button {
+  padding: 3px 0;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  font: inherit;
+  color: var(--brand-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-align: start;
+}
+
+.share-entry {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+  padding-top: 12px;
+  border-top: 1px solid var(--card-border);
+  overflow-wrap: anywhere;
+  color: var(--ink-soft);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.share-entry strong {
+  color: var(--ink);
+}
+.share-entry-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+}
+.share-entry-actions button {
+  color: var(--danger-text);
+}
+.share-entry summary {
+  cursor: pointer;
+  padding-block: 8px;
+  color: var(--plou-blue-ink);
+}
+
+.public-share {
+  min-height: 100dvh;
+  display: grid;
+  padding: clamp(16px, 5vw, 48px) 12px;
+  grid-template-columns: minmax(0, 620px);
+  place-content: start center;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.public-share-card {
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--card-shadow);
+  padding: clamp(16px, 4vw, 28px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+.public-share-card h1 {
+  margin: 0;
+  font-size: 21px;
+}
+.public-share-card h2 {
+  margin: 0 0 6px;
+  font-size: 15px;
+}
+.public-share-card p {
+  margin: 0;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+.public-share-card label {
+  display: grid;
+  gap: 8px;
+}
+.public-share-card .plou-input {
+  width: 100%;
+  min-width: 0;
+}
+.public-share-card :is(.plou-input, .plou-btn) {
+  min-height: 44px;
+}
+.public-share-meta {
+  color: var(--ink-soft);
+  font-size: 13px;
+  margin-bottom: 6px;
+}
+.public-share-comment {
+  border-inline-start: 2px solid var(--card-border);
+  padding-inline-start: 10px;
+  margin-block: 10px;
+  font-size: 14px;
+}
+.public-share-compose {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  margin-top: 12px;
+}
+.public-share-card [role='checkbox'][aria-checked='false'] {
+  outline: 1px solid var(--ink-soft);
+  outline-offset: -1px;
+}
+.public-share-card [role='checkbox']:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+/* Tota la fila respon al tacte. En mode de lectura el text continua seleccionable. */
+.public-share-card [role='checkbox']:enabled::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.scope-projects {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  padding-bottom: 4px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.scope-projects > :is(h3, div, form) {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.scope-projects h3 {
+  font-size: inherit;
+  margin: 0;
+}
+.scope-projects h3 span {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+.scope-projects > div span,
+.scope-projects .plou-input {
+  min-width: 0;
+  flex: 1;
+}
+.scope-projects > p {
+  margin: 0;
+}
+.scope-projects > p:not([role='alert']) {
+  color: var(--ink-soft);
+}
+.scope-projects > :is(p, div, form) {
+  padding-inline-start: 17px;
+}
+.scope-projects .plou-btn {
+  flex-shrink: 0;
+}
+@media (max-width: 600px) {
+  .scope-projects > :is(p, div, form) {
+    padding-inline-start: 0;
+  }
+  .scope-projects .plou-btn {
+    min-height: 44px;
+    min-width: 44px;
+  }
 }

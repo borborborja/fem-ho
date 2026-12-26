@@ -23,7 +23,7 @@ class TaskMovesTest {
             when (method.name) {
                 "task" -> flowOf(current)
                 "putTaskAndEnqueue" -> { current = args!![0] as TaskEntity; queue += args[1] as OutboxEntity; Unit }
-                "tasks", "scopes", "projects", "people", "outboxFlow", "labels", "taskTypes", "sessions", "calendars", "mailAccounts", "mailRules", "agents" -> flowOf(emptyList<Any>())
+                "tasks", "scopes", "projects", "people", "outboxFlow", "labels", "taskTypes", "allScopeSettings", "sessions", "calendars", "mailAccounts", "mailRules", "agents" -> flowOf(emptyList<Any>())
                 else -> error("Unexpected ${method.name}")
             }
         } as FemhoDao

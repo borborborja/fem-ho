@@ -6,7 +6,7 @@
  * garantir que un dia divergeixin sense que res falli.
  */
 
-import type { components } from '@fem-ho/contracts';
+import type { components, operations } from '@fem-ho/contracts';
 
 type S = components['schemas'];
 
@@ -14,6 +14,8 @@ export type Task = S['Task'];
 export type Scope = S['Scope'];
 /** Com es comporta un àmbit: registre, horari, tipologies i com se'n diu d'un projecte. */
 export type ScopeSettings = S['ScopeSettings'];
+export type ScopeSettingsPage =
+  operations['listScopeSettings']['responses'][200]['content']['application/json'];
 /** En què es va anar el temps. **No és una etiqueta**: n'hi ha una per tasca (P27). */
 export type TaskType = S['TaskType'];
 export type Project = S['Project'];

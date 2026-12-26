@@ -87,7 +87,16 @@ data class SyncIssue(
     val serverPayload: String?,
     val canKeepLocal: Boolean,
     val dependentCount: Int,
+    val rejectedCreation: RejectedCreation? = null,
 )
+
+data class RejectedCreation(val scopeId: String, val taskTypeId: String?)
+
+private fun OutboxEntity.rejectedCreation(): RejectedCreation? {
+    if (entity != "task" || op != "create" || state != "rejected") return null
+    val fields = objectFrom(payload)
+    return RejectedCreation(fields.string("scope_id") ?: return null, fields.string("task_type_id"))
+}
 
 private val storedJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
@@ -164,6 +173,7 @@ class Repository(
                 canKeepLocal = it.state != "revoked" &&
                     it.serverEntity?.let { value -> objectFrom(value)["deleted_at"] in listOf(null, JsonNull) } != false,
                 dependentCount = dependenciesToDiscard(it, queue).size - 1,
+                rejectedCreation = it.rejectedCreation(),
             )
         }
     }
@@ -389,7 +399,7 @@ class Repository(
     private suspend fun refreshBoard(scopeIds: List<String>, projectId: String?) {
         val scopes = api.scopes()
         val projects = api.projects()
-        val people = api.people()
+        val people = api.people(scopes)
         val fetchedScopes = scopeIds.ifEmpty { scopes.map { it.id } }
         val board = api.board(fetchedScopes, projectId)
         moveLock.withLock {
@@ -843,6 +853,18 @@ class Repository(
         }
     }
 
+    // Actualitzem només la marca confirmada. Substituir la llista pels ítems de la UI
+    // consolidaria a Room els canvis pendents que encara ha de projectar la cua.
+    suspend fun setChecklistPin(taskId: String, checklistId: String, pinned: Boolean) = flushLock.withLock {
+        api.setChecklistPin(checklistId, pinned)
+        moveLock.withLock cache@{
+            val cached = dao.taskListsOnce(taskId) ?: return@cache
+            val lists = cached.toTaskLists()
+            val updated = lists.checklists.map { if (it.id == checklistId) it.copy(pinned = pinned) else it }
+            dao.putTaskLists(lists.copy(checklists = updated).toEntity(taskId))
+        }
+    }
+
     suspend fun addSubtask(taskId: String, title: String) = moveLock.withLock {
         require(title.isNotBlank())
         checkNotNull(dao.task(taskId).first())
@@ -915,7 +937,7 @@ class Repository(
      * El servidor recorda el resultat d'un op_id. Només la decisió explícita de
      * conservar un canvi rebutjat crea una operació nova.
      */
-    suspend fun resolveSyncIssue(opId: String, keepLocal: Boolean) = flushLock.withLock {
+    suspend fun resolveSyncIssue(opId: String, keepLocal: Boolean, taskTypeId: String? = null) = flushLock.withLock {
         val issue = dao.operation(opId) ?: return@withLock
         if (issue.state == "pending") return@withLock
         require(!keepLocal || issue.state != "revoked")
@@ -936,7 +958,22 @@ class Repository(
             val serverSubtask = issue.serverEntity?.let(::objectFrom)?.takeIf {
                 issue.entity == "subtask" && it.string("id") == issue.entityId && it.string("task_id") == taskId
             }
-            val replacement = if (keepLocal) issue.retryOn(canonical, serverSubtask) else null
+            // Una tasca creada sense connexió pot haver quedat sense una tipologia
+            // ara obligatòria. Cal corregir l'alta mateixa: un PATCH posterior
+            // quedaria bloquejat darrere de l'operació que el servidor rebutja.
+            val correctedTask = taskTypeId?.let { typeId ->
+                require(keepLocal)
+                val scope = requireNotNull(issue.rejectedCreation()).scopeId
+                require(dao.taskTypes().first().any { it.id == typeId && it.scopeId == scope })
+                val local = requireNotNull(dao.taskRow(issue.entityId))
+                require(local.scopeId == scope)
+                val laterEdit = queue.any {
+                    it.entity == "task" && it.entityId == issue.entityId && it.op == "update" &&
+                        "task_type_id" in objectFrom(it.payload)
+                }
+                if (laterEdit) local else local.toDomain().copy(taskTypeId = typeId).toEntity(local.deleted)
+            }
+            val replacement = if (keepLocal) issue.retryOn(canonical, serverSubtask, taskTypeId) else null
             val discarded = if (keepLocal) emptyList() else dependenciesToDiscard(issue, queue)
             val projected = canonical?.let { server ->
                 queue.filter { it.entity == "task" && it.entityId == server.id && it.opId !in discarded }
@@ -961,7 +998,7 @@ class Repository(
                 issue.opId.takeIf { replacement != null },
                 replacement,
                 if (replaceTask) taskId else null,
-                projected ?: syncedSubtask?.second,
+                projected ?: correctedTask ?: syncedSubtask?.second,
                 syncedSubtask?.first,
             )
         }
@@ -1142,6 +1179,16 @@ class Repository(
     }
 
     // -------------------------------------------------- configuració àmbit
+
+    val allScopeSettings: Flow<Map<String, ScopeSettings>> = dao.allScopeSettings().map { rows ->
+        rows.associate { it.scopeId to it.toDomain() }
+    }
+
+    suspend fun refreshAllScopeSettings() {
+        // Si arriba una resposta incompleta no es toca la còpia per treballar fora de línia.
+        val rows = api.allScopeSettings().map { it.toEntity(requireNotNull(it.scopeId)) }
+        dao.replaceScopeSettings(rows)
+    }
 
     fun scopeSettings(scopeId: String): Flow<ScopeSettings> =
         dao.scopeSettings(scopeId).map { row -> row?.toDomain() ?: ScopeSettings() }
@@ -1325,6 +1372,9 @@ class Repository(
 
     suspend fun updateProfile(name: String? = null, locale: String? = null, theme: String? = null, accent: String? = null): UserProfile {
         val profile = api.updateProfile(name, locale, theme, accent)
+        if (name != null) moveLock.withLock {
+            dao.putPeople(listOf(PersonEntity(profile.id, profile.name)))
+        }
         return profile
     }
 
@@ -1498,8 +1548,9 @@ private fun OutboxEntity.requestBody(): String = buildJsonObject {
     })))
 }.toString()
 
-private fun OutboxEntity.retryOn(task: Task?, subtask: JsonObject?): OutboxEntity {
+private fun OutboxEntity.retryOn(task: Task?, subtask: JsonObject?, taskTypeId: String?): OutboxEntity {
     val changes = objectFrom(payload).toMutableMap()
+    if (taskTypeId != null) changes["task_type_id"] = JsonPrimitive(taskTypeId)
     if (entity == "task" && op == "move" && task != null) {
         changes["from_status"] = JsonPrimitive(task.status.name.lowercase())
         changes["occurred_at"] = JsonPrimitive(Instant.now().toString())
@@ -1785,6 +1836,8 @@ internal fun ScopeSettingsEntity.toDomain(): ScopeSettings =
         longSessionHours = longSessionHours,
         projectNoun = projectNoun,
         taskTypesEnabled = taskTypesEnabled,
+        taskTypeRequired = taskTypeRequired,
+        scopeId = scopeId,
     )
 
 internal fun ScopeSettings.toEntity(scopeId: String): ScopeSettingsEntity =
@@ -1798,6 +1851,7 @@ internal fun ScopeSettings.toEntity(scopeId: String): ScopeSettingsEntity =
         longSessionHours = longSessionHours,
         projectNoun = projectNoun,
         taskTypesEnabled = taskTypesEnabled,
+        taskTypeRequired = taskTypeRequired,
     )
 
 internal fun AgentEntity.toDomain(): Agent =

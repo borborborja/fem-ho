@@ -35,7 +35,7 @@ let checklistId: string;
 let itemIds: string[];
 
 async function api(
-  method: 'GET' | 'POST' | 'DELETE',
+  method: 'GET' | 'POST' | 'DELETE' | 'PATCH',
   url: string,
   payload?: Record<string, unknown>,
 ): Promise<LightMyRequestResponse> {
@@ -344,5 +344,83 @@ describe('el convidat no escala (cas 5 de docs/10 §10)', () => {
     expect(
       (await publica(`/s/${primer.token}/items/${itemIds[0]!}`, { done: true })).statusCode,
     ).toBe(401);
+  });
+});
+
+describe('la visita des del navegador del convidat', () => {
+  it('un sol accés permet marcar i comentar amb el mateix nom fins que es revoca', async () => {
+    const { token, id } = await nouEnllac({
+      permission: 'comment',
+      password: 'viatge',
+      require_name: true,
+      max_views: 1,
+    });
+    const first = await publica(`/s/${token}`, { name: 'Joana', password: 'viatge' });
+    expect(first.statusCode).toBe(200);
+    const { visit } = first.json<{ visit: string }>();
+    expect(typeof visit).toBe('string');
+    const toggle = (done: boolean) => publica(`/s/${token}/items/${itemIds[0]!}`, { visit, done });
+    expect((await toggle(false)).statusCode).toBe(200);
+    expect((await toggle(true)).statusCode).toBe(200);
+    const saved = await publica(`/s/${token}/comments`, { visit, body: '  Ja està a punt.  ' });
+    expect(saved.statusCode).toBe(201);
+    expect(saved.json()).toMatchObject({ body: 'Ja està a punt.', guest_name: 'Extern · Joana' });
+    const comments = await sql<{ author_id: string | null; share_id: string }>`
+      SELECT author_id, share_id FROM comments WHERE id = ${saved.json<{ id: string }>().id}
+    `.execute(conn.db);
+    expect(comments.rows[0]).toEqual({ author_id: null, share_id: id });
+    const info = await api('GET', `/api/v1/shares/${id}`);
+    expect(info.json()).toMatchObject({ view_count: 1 });
+    const visits = await api('GET', `/api/v1/shares/${id}/accesses`);
+    expect(visits.json<{ data: unknown[] }>().data).toMatchObject([{ label: 'Extern · Joana' }]);
+    expect(visits.body).not.toContain(visit);
+    expect((await publica(`/s/${token}`, { name: 'Joana', password: 'viatge' })).statusCode).toBe(
+      401,
+    );
+    await api('DELETE', `/api/v1/shares/${id}`);
+    expect((await toggle(false)).statusCode).toBe(401);
+  });
+
+  it('permet comentar la tasca compartida i llegir el comentari des de la següent visita', async () => {
+    const { token } = await nouEnllac({ permission: 'comment' });
+    const first = (await publica(`/s/${token}`)).json<{ visit: string; guest_label: string }>();
+    const message = 'Duc jo el paraigua.';
+    const saved = await publica(`/s/${token}/comments`, { visit: first.visit, body: message });
+    expect(saved.statusCode).toBe(201);
+    expect(saved.json()).toMatchObject({ body: message, guest_name: first.guest_label });
+    const next = await publica(`/s/${token}`);
+    expect(next.json<{ comments: unknown[] }>().comments).toContainEqual(saved.json());
+  });
+
+  it('canviar la contrasenya tanca la visita sense consumir un altre accés', async () => {
+    const { token, id } = await nouEnllac({ permission: 'check' });
+    const first = await publica(`/s/${token}`);
+    const { visit } = first.json<{ visit: string }>();
+    expect((await api('PATCH', `/api/v1/shares/${id}`, { password: 'motxilla' })).statusCode).toBe(
+      200,
+    );
+    const changed = await publica(`/s/${token}/items/${itemIds[0]!}`, { visit, done: true });
+    expect(changed.statusCode).toBe(401);
+    expect((await api('GET', `/api/v1/shares/${id}`)).json()).toMatchObject({ view_count: 1 });
+    const next = await publica(`/s/${token}`, { password: 'motxilla' });
+    expect(next.statusCode).toBe(200);
+  });
+
+  it('la llista es pot marcar sense exposar la conversa de la tasca', async () => {
+    const result = await api('POST', '/api/v1/shares', {
+      checklist_id: checklistId,
+      permission: 'check',
+      max_views: 1,
+    });
+    const { token } = result.json<{ token: string }>();
+    const first = await publica(`/s/${token}`);
+    const { visit } = first.json<{ visit: string }>();
+    expect(first.json()).toMatchObject({ checklists: [{ id: checklistId }] });
+    expect(first.body).not.toContain('Fer la maleta');
+    expect(first.body).not.toContain('Duc jo el paraigua');
+    const updated = await publica(`/s/${token}/items/${itemIds[0]!}`, { visit, done: false });
+    expect(updated.statusCode).toBe(200);
+    expect(updated.json()).toMatchObject({ item: { done: false } });
+    expect((await publica(`/s/${token}/comments`, { visit, body: 'Hola' })).statusCode).toBe(403);
   });
 });

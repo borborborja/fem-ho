@@ -12,7 +12,6 @@ import './app.css';
 import { negotiate, setLocale } from '@fem-ho/contracts';
 import { App } from './app/App.js';
 import { RouterProvider } from './app/router.js';
-import { SessionProvider } from './app/session.js';
 import { applyDefaults } from './app/theme.js';
 
 /**
@@ -36,9 +35,7 @@ if (root === null) throw new Error('Falta #root');
 createRoot(root).render(
   <StrictMode>
     <RouterProvider>
-      <SessionProvider>
-        <App />
-      </SessionProvider>
+      <App />
     </RouterProvider>
   </StrictMode>,
 );

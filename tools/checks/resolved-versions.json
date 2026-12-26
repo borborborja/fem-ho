@@ -124,8 +124,8 @@
       "checkedAt": "2026-08-05"
     },
     "mailparser": {
-      "version": "3.14.5",
-      "checkedAt": "2026-11-19"
+      "version": "3.15.13",
+      "checkedAt": "2026-12-26"
     },
     "openapi-fetch": {
       "version": "0.17.0",

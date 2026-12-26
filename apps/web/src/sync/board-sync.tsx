@@ -65,7 +65,7 @@ export function useBoardSync(): BoardSync {
   return sync;
 }
 
-export function useBoardQuery<T>(path: string | null): QueryResult<T> {
+export function useBoardQuery<T>(path: string | null, reloadKey?: number): QueryResult<T> {
   const sync = useOptionalBoardSync();
   const db = sync?.db;
   const load = useCallback(
@@ -84,7 +84,7 @@ export function useBoardQuery<T>(path: string | null): QueryResult<T> {
     },
     [db],
   );
-  return useApi<T>(path, [sync?.revision], load);
+  return useApi<T>(path, [sync?.revision, reloadKey], load);
 }
 
 function queueRows(db: FemHoDatabase): Promise<OutboxRow[]> {

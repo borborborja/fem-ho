@@ -6,14 +6,18 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.os.ParcelFileDescriptor
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
@@ -34,8 +38,11 @@ import ho.fem.model.ActivityNotificationKind
 import java.net.HttpURLConnection
 import java.net.URL
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
@@ -43,10 +50,13 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
+@OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class AndroidDailyFlowTest {
+    // El despatxador immediat pot reprendre la recomposició al fil de xarxa i
+    // intentar destruir el diàleg fora del fil principal quan arriba la resposta.
     @get:Rule
-    val compose = createAndroidComposeRule<MainActivity>()
+    val compose = createAndroidComposeRule<MainActivity>(effectContext = StandardTestDispatcher())
 
     private val args = InstrumentationRegistry.getArguments()
     private val target = InstrumentationRegistry.getInstrumentation().targetContext
@@ -78,9 +88,41 @@ class AndroidDailyFlowTest {
         verifyCompletedTasks(control, scope, token)
         verifyPomodoro(control, scope, token)
         tag("board-task-$task").performClick()
-        tag("task-deadline").assertTextContains(date, substring = true)
+        val formatter = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
+            .withLocale(target.resources.configuration.locales[0])
+        val dayLabel = LocalDate.parse(date).format(formatter)
+        tag("task-deadline")
+        compose.onNodeWithTag("task-deadline").assertTextContains(dayLabel, substring = true)
+        compose.onNodeWithTag("task-due-date").assertTextContains(dayLabel, substring = true)
+        tag("task-project").performClick()
+        tag("task-project-${argument("secondProjectId")}").performClick()
+        compose.onNodeWithTag("task-project").assertTextContains("Personal project B", substring = true)
+        tag("task-deadline-clear").performClick()
         tag("task-close").performClick()
-        verifyProjectFilter(task, scope)
+        tag("task-discard-draft").performClick()
+        tag("open-search").performClick()
+        tag("search-input").performTextReplacement("Android fixture")
+        tag("search-result-$task")
+        tag("search-input").performTextReplacement("NoSuchFixtureHere")
+        tag("search-empty")
+        compose.onAllNodes(hasTestTag("search-result-$task"), useUnmergedTree = true).assertCountEquals(0)
+        tag("search-input").performTextReplacement("Android fixture")
+        tag("search-result-$task").performClick()
+        tag("task-project")
+        compose.onNodeWithTag("task-project").assertTextContains("Personal project A", substring = true)
+        compose.onNodeWithTag("task-deadline").assertTextContains(dayLabel, substring = true)
+        val revokedLink = verifyTaskSharing(control, token, task)
+        verifyChecklistSharing(control, token)
+        val checklistId = argument("checklistId")
+        tag("task-pin-$checklistId").performScrollTo().performClick()
+        waitForText("Unpin")
+        tag("task-close").performClick()
+        tag("search-clear").performClick()
+        tag("search-input").assertTextContains("")
+        compose.onAllNodes(hasTestTag("search-result-$task"), useUnmergedTree = true).assertCountEquals(0)
+        tag("search-back").performClick()
+        verifyPinnedChecklist(checklistId)
+        verifyProjectFilter(task, scope, control, token)
         verifyOfflineSessionRestore(base, task)
 
         tag("view-calendar").performClick()
@@ -111,6 +153,9 @@ class AndroidDailyFlowTest {
             capture.performTextReplacement("Independent offline task")
             compose.onNode(hasTestTag("quick-add-submit") and inbox, useUnmergedTree = true)
                 .performClick()
+            tag("quick-add-types")
+            capture.assertTextContains("Independent offline task")
+            compose.onNode(hasAnyAncestor(hasTestTag("quick-add-types")) and hasText("Site visit")).performClick()
             compose.waitUntil(15_000) {
                 capture.fetchSemanticsNode().config[SemanticsProperties.EditableText].text.isEmpty()
             }
@@ -141,8 +186,13 @@ class AndroidDailyFlowTest {
         tag("board-list-inbox").performScrollToIndex(0)
         waitForText("Remote title")
         waitForServer(base, scope, token)
+        recoverRejectedCreation(control, scope, token)
 
         tag("open-settings").performClick()
+        verifyProjectManagement(scope)
+        tag("settings-tab-shares").performScrollTo().performClick()
+        tag("share-$revokedLink").performScrollTo()
+        compose.onAllNodes(hasTestTag("share-revoke-$revokedLink"), useUnmergedTree = true).assertCountEquals(0)
         tag("settings-tab-mcp").performScrollTo().performClick()
         tag("mcp-channel-mcp", enabled = true).performScrollTo().performClick()
         val oauthGrantId = argument("oauthGrantId")
@@ -174,6 +224,7 @@ class AndroidDailyFlowTest {
         }
 
         verifyActivityNotifications(control, scope, token)
+        verifyProfile(password)
         tag("settings-tab-general").performScrollTo().performClick()
         tag("settings-logout").performScrollTo().performClick()
         signIn(argument("otherEmail"), password, language = "es")
@@ -240,7 +291,8 @@ class AndroidDailyFlowTest {
             tag(showAll)
             request(
                 base, "/api/v1/tasks", "POST",
-                JSONObject().put("scope_id", scope).put("title", "Completed after clear").put("status", "done"), token,
+                JSONObject().put("scope_id", scope).put("task_type_id", argument("requiredTypeId"))
+                    .put("title", "Completed after clear").put("status", "done"), token,
             )
         } finally {
             setOffline(false)
@@ -277,7 +329,7 @@ class AndroidDailyFlowTest {
         compose.onNodeWithTag("open-pomodoro").assertDoesNotExist()
         val ids = listOf("First focus task", "Second focus task").map { title ->
             request(base, "/api/v1/tasks", "POST", JSONObject().put("scope_id", scope).put("title", title)
-                .put("status", "todo"), token).getString("id")
+                .put("task_type_id", argument("requiredTypeId")).put("status", "todo"), token).getString("id")
         }
         val container = (target.applicationContext as FemhoApplication).container
         Notifications.requestSync(target, requireNotNull(container.account()))
@@ -377,13 +429,15 @@ class AndroidDailyFlowTest {
             .put("channels", org.json.JSONArray(listOf("api")))
             .put("scope_ids", org.json.JSONArray(listOf(scope))), sessionToken).getString("token")
         fun create(status: String, title: String) = request(base, "/api/v1/tasks", "POST", JSONObject()
-            .put("scope_id", scope).put("status", status).put("title", title), pat).getString("id")
+            .put("scope_id", scope).put("task_type_id", argument("requiredTypeId"))
+            .put("status", status).put("title", title), pat).getString("id")
 
         val expected = create("todo", "Task from external API")
         create("inbox", "Inbox alerts are off")
         val item = runBlocking { api.pendingActivityNotifications(deviceId).single() }
         assertEquals(expected, item.taskId)
         runBlocking { ActivityNotifications.sync(container, account) }
+        compose.waitUntil(5_000) { manager.activeNotifications.any { it.tag == item.id } }
         val notification = manager.activeNotifications.single { it.tag == item.id }
         assertEquals(ActivityNotifications.channel(ActivityNotificationKind.TASK_CREATED), notification.notification.channelId)
         assertEquals(0, notification.notification.actions?.size ?: 0)
@@ -399,6 +453,9 @@ class AndroidDailyFlowTest {
             compose.activityRule.scenario.onActivity { it.intent = launchIntent }
         }
         manager.cancel(notification.tag, notification.id)
+        // Android pot retornar de cancel() abans que la notificació desaparegui.
+        // Primer comprovem la retirada i després que repetir l'avís no el torni a publicar.
+        compose.waitUntil(5_000) { manager.activeNotifications.none { it.tag == item.id } }
         check(ActivityNotifications.display(container, account, item))
         assertEquals(0, manager.activeNotifications.count { it.tag == item.id })
         tag("task-close").performClick()
@@ -428,7 +485,185 @@ class AndroidDailyFlowTest {
         }
     }
 
-    private fun verifyProjectFilter(task: String, personalScope: String) {
+    private fun verifyCalendarEvent(control: String, scope: String, token: String) {
+        val title = "Calendar inspection"
+        val appointment = hasAnyAncestor(hasTestTag("calendar-day")) and hasText(title)
+        val convert = hasAnyAncestor(hasTestTag("inbox-rail")) and hasText("Make it a task")
+        waitForText("Make it a task")
+        compose.onNode(appointment).performScrollTo().performClick()
+        waitForText("Inspection details")
+        waitForText("Workshop")
+        waitForText("Remove from inbox")
+        tag("calendar-detail-inbox").performClick()
+        compose.waitUntil(15_000) { compose.onAllNodes(convert).fetchSemanticsNodes().isEmpty() }
+        compose.onNode(appointment).performScrollTo().performClick()
+        waitForText("Add to inbox")
+        tag("calendar-detail-inbox").performClick()
+        waitForText("Make it a task")
+        compose.onNode(convert).performScrollTo().performClick()
+        tag("calendar-task-type-${argument("requiredTypeId")}").performClick()
+        compose.waitUntil(15_000) { compose.onAllNodes(convert).fetchSemanticsNodes().isEmpty() }
+        val tasks = request(control, "/api/v1/tasks?scope_id=$scope", token = token).getJSONArray("data")
+        val created = (0 until tasks.length()).map(tasks::getJSONObject).single { it.getString("title") == title }
+        assertEquals(argument("today"), created.getString("due_date"))
+        assertEquals(argument("secondProjectId"), created.getString("project_id"))
+        assertEquals(argument("requiredTypeId"), created.getString("task_type_id"))
+    }
+
+    private fun verifyTaskSharing(control: String, token: String, task: String): String {
+        tag("task-share").performScrollTo().performClick()
+        tag("task-share-permission-check").performScrollTo().performClick()
+        tag("task-share-require-name").performScrollTo().performClick()
+        tag("task-share-password").performScrollTo().performTextReplacement("curta")
+        tag("task-share-create").assertIsNotEnabled()
+        tag("task-share-password").performTextReplacement("prova-enllac")
+        tag("task-share-maxviews").performScrollTo().performTextReplacement("0")
+        tag("task-share-create").assertIsNotEnabled()
+        tag("task-share-maxviews").performTextReplacement("3")
+        tag("task-share-create", enabled = true).performClick()
+        tag("task-share-url")
+        tag("task-share-copy").performClick()
+        tag("task-share-close").performClick()
+
+        val links = request(control, "/api/v1/shares", token = token).getJSONArray("data")
+        val created = (0 until links.length()).map { links.getJSONObject(it) }.single { it.optString("task_id") == task }
+        assertEquals("Android fixture task", created.getString("target_title"))
+        assertEquals("check", created.getString("permission"))
+        assertEquals(true, created.getBoolean("require_name"))
+        assertEquals(true, created.getBoolean("has_password"))
+        assertEquals(3, created.getInt("max_views"))
+        val id = created.getString("id")
+        fun revoked() = !request(control, "/api/v1/shares/$id", token = token).isNull("revoked_at")
+        tag("task-share-revoke-$id").performScrollTo().performClick()
+        tag("share-revoke-cancel").performClick()
+        assertEquals(false, revoked())
+        tag("task-share-revoke-$id").performScrollTo().performClick()
+        tag("share-revoke-confirm").performClick()
+        compose.waitUntil(15_000) { revoked() }
+        compose.waitUntil(15_000) {
+            compose.onAllNodes(hasTestTag("task-share-revoke-$id"), useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
+        }
+        return id
+    }
+
+    private fun verifyChecklistSharing(control: String, token: String) {
+        val list = argument("checklistId")
+        tag("task-share").performScrollTo().performClick()
+        tag("task-share-permission-comment").performScrollTo().performClick()
+        tag("task-share-target").performScrollTo().performClick()
+        tag("task-share-checklist-$list").performClick()
+        compose.onAllNodes(hasTestTag("task-share-permission-comment"), useUnmergedTree = true).assertCountEquals(0)
+        tag("task-share-create", enabled = true).performClick()
+        val link = tag("task-share-url").fetchSemanticsNode().config[SemanticsProperties.Text].single().text
+        // Obrim la mateixa URL curta des de la connexió de control de l'emulador.
+        val content = request(control, URL(link).path, "POST", JSONObject())
+        assertEquals(false, content.has("task"))
+        assertEquals("view", content.getString("permission"))
+        assertEquals(list, content.getJSONArray("checklists").getJSONObject(0).getString("id"))
+        tag("task-share-close").performClick()
+
+        val links = request(control, "/api/v1/shares", token = token).getJSONArray("data")
+        val created = (0 until links.length()).map { links.getJSONObject(it) }.single { it.optString("checklist_id") == list }
+        assertEquals("Release", created.getString("target_title"))
+        assertEquals(true, created.isNull("task_id"))
+        val id = created.getString("id")
+        tag("share-visits-$id").performScrollTo().performClick()
+        tag("task-share-revoke-$id").performScrollTo().performClick()
+        tag("share-revoke-confirm").performClick()
+        compose.waitUntil(15_000) {
+            compose.onAllNodes(hasTestTag("task-share-revoke-$id"), useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
+        }
+    }
+
+    private fun verifyPinnedChecklist(id: String) {
+        tag("pinned-toggle").performClick()
+        waitForText("Android fixture task · Release")
+        waitForText("0 of 2 done")
+        tag("pinned-$id").performClick()
+        val list = tag("task-list-$id")
+        val item = hasContentDescription("Check or uncheck “Check the workspace”")
+        val toggle = compose.onNode(item, useUnmergedTree = true)
+        val sheet = tag("task-detail")
+        compose.waitUntil(15_000) {
+            list.isDisplayed() && toggle.isDisplayed() &&
+                list.fetchSemanticsNode().boundsInRoot.top < sheet.fetchSemanticsNode().boundsInRoot.center.y
+        }
+        compose.onNode(hasText("Publish the changelog"), useUnmergedTree = true).assertIsDisplayed()
+        toggle.assertIsOff().performClick()
+        compose.waitUntil(15_000) {
+            compose.onAllNodes(item and isOn(), useUnmergedTree = true).fetchSemanticsNodes().size == 1
+        }
+        tag("task-close").performClick()
+        tag("pinned-toggle").performClick()
+        waitForText("1 of 2 done")
+        tag("pinned-$id").performClick()
+        tag("task-pin-$id").performScrollTo().performClick()
+        waitForText("Pin")
+        tag("task-close").performClick()
+        compose.waitUntil(15_000) {
+            compose.onAllNodes(hasTestTag("pinned-toggle"), useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
+        }
+    }
+
+    private fun verifyProfile(password: String) {
+        val container = (target.applicationContext as FemhoApplication).container
+        val account = requireNotNull(container.account())
+        val api = container.api(account)
+        val name = "Updated on Android"
+        tag("settings-tab-profile").performScrollTo().performClick()
+        compose.onAllNodes(hasTestTag("settings-tab-admin"), useUnmergedTree = true).assertCountEquals(0)
+        tag("profile-name").performScrollTo().performTextReplacement("  $name  ")
+        tag("profile-save", enabled = true).performScrollTo().performClick()
+        waitForText("Name saved")
+        tag("profile-save").assertIsNotEnabled()
+        val me = runBlocking { api.profile() }
+        assertEquals(name, me.name)
+        assertEquals(name, runBlocking { container.repository(account).people.first().single { it.id == me.id }.name })
+        tag("profile-gravatar", enabled = true).performScrollTo().performClick()
+        tag("profile-gravatar", enabled = true).assertIsOff()
+        assertEquals(false, runBlocking { api.settings().settings.gravatar })
+
+        val current = tag("profile-current-password")
+        val next = tag("profile-new-password")
+        current.performScrollTo().performTextReplacement("incorrect")
+        next.performScrollTo().performTextReplacement("short")
+        waitForText("The password has to be at least 10 characters.")
+        tag("profile-password-save").assertIsNotEnabled()
+        for (field in listOf(current, next)) {
+            check(SemanticsProperties.Password in field.fetchSemanticsNode().config)
+        }
+        next.performScrollTo().performTextReplacement("$password-new")
+        tag("profile-password-save", enabled = true).performScrollTo().performClick()
+        waitForText("The current password is not correct.")
+        current.performScrollTo().performTextReplacement(password)
+        tag("profile-password-save", enabled = true).performScrollTo().performClick()
+        waitForText("Password changed. The other sessions were closed.")
+        tag("profile-password-save").assertIsNotEnabled()
+        assertEquals(name, runBlocking { api.profile().name })
+    }
+
+    private fun verifyProjectManagement(scope: String) {
+        tag("settings-tab-scopes").performScrollTo().performClick()
+        tag("manage-scope-$scope").performScrollTo().performClick()
+        val name = "Created on Android"
+        tag("scope-project-create-$scope").assertIsNotEnabled()
+        tag("scope-project-name-$scope").performScrollTo().performTextReplacement("  $name  ")
+        tag("scope-project-create-$scope", enabled = true).performScrollTo().performClick()
+        waitForText(name)
+        val project = compose.onNode(hasText(name), useUnmergedTree = true)
+            .fetchSemanticsNode().config[SemanticsProperties.TestTag].removePrefix("scope-project-")
+        tag("scope-project-create-$scope").assertIsNotEnabled()
+        tag("scope-project-delete-$project").performScrollTo().performClick()
+        waitForText("Delete “$name”? Its tasks will be kept without a project.")
+        tag("scope-project-delete-cancel").performClick()
+        tag("scope-project-delete-$project").performScrollTo().performClick()
+        tag("scope-project-delete-confirm").performClick()
+        compose.waitUntil(15_000) {
+            compose.onAllNodesWithText(name).fetchSemanticsNodes().isEmpty()
+        }
+    }
+
+    private fun verifyProjectFilter(task: String, personalScope: String, control: String, token: String) {
         val first = "project-${argument("firstProjectId")}"
         val second = "project-${argument("secondProjectId")}"
         val team = "project-${argument("teamProjectId")}"
@@ -442,6 +677,15 @@ class AndroidDailyFlowTest {
         dismissProjectMenu()
         waitForText("Projects (1)")
         compose.onNodeWithTag("board-task-$task").assertDoesNotExist()
+
+        tag("view-calendar").performClick()
+        tag("calendar-mode-day").performClick()
+        tag("projects-toggle")
+        waitForText("Team calendar fixture task")
+        compose.onAllNodesWithText("Android fixture task").assertCountEquals(0)
+        verifyCalendarEvent(control, personalScope, token)
+        tag("calendar-mode-month").performClick()
+        tag("view-board").performClick()
 
         tag("projects-toggle").performClick()
         tag(first).performScrollTo().performClick()
@@ -528,6 +772,32 @@ class AndroidDailyFlowTest {
         compose.waitUntil(15_000) { (connectivity.activeNetwork == null) == offline }
     }
 
+    private fun recoverRejectedCreation(base: String, scope: String, token: String) {
+        val container = (target.applicationContext as FemhoApplication).container
+        val repository = container.repository(requireNotNull(container.account()))
+        // Una versió anterior podia encuar l'alta abans de saber que la tipologia
+        // era obligatòria. La resposta i el segon enviament passen pel servidor real.
+        val title = "Recovered local task"
+        val id = runBlocking {
+            repository.createTask(scope, title, null).also { repository.flush() }
+        }
+        tag("sync-issues").performClick()
+        val type = "sync-task-type-${argument("requiredTypeId")}"
+        tag(type).assertIsDisplayed()
+        tag("sync-keep-local").assertIsNotEnabled()
+        tag("sync-keep-server").performScrollTo().performClick()
+        tag("sync-confirm-discard").assertIsDisplayed()
+        tag("sync-cancel-discard").performScrollTo().performClick()
+        tag(type).performScrollTo().performClick()
+        tag("sync-keep-local", enabled = true).performScrollTo().performClick()
+        compose.waitUntil(25_000) {
+            val tasks = request(base, "/api/v1/tasks?scope_id=$scope", token = token).getJSONArray("data")
+            val saved = (0 until tasks.length()).map(tasks::getJSONObject).filter { it.getString("title") == title }
+            saved.singleOrNull()?.let { it.getString("id") == id && it.optString("task_type_id") == argument("requiredTypeId") } == true
+        }
+        compose.waitUntil(15_000) { compose.onAllNodes(hasTestTag("sync-issues")).fetchSemanticsNodes().isEmpty() }
+    }
+
     private fun waitForServer(base: String, scope: String, token: String) {
         compose.waitUntil(25_000) {
             val tasks = request(base, "/api/v1/tasks?scope_id=$scope", token = token).getJSONArray("data")
@@ -536,12 +806,10 @@ class AndroidDailyFlowTest {
             }
         }
         val tasks = request(base, "/api/v1/tasks?scope_id=$scope", token = token).getJSONArray("data")
-        assertEquals(
-            1,
-            (0 until tasks.length()).map(tasks::getJSONObject).count {
-                it.getString("title") == "Independent offline task"
-            },
-        )
+        val created = (0 until tasks.length()).map(tasks::getJSONObject).single {
+            it.getString("title") == "Independent offline task"
+        }
+        assertEquals(argument("requiredTypeId"), created.getString("task_type_id"))
     }
 
     private fun grants(base: String, token: String): List<JSONObject> {

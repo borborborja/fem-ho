@@ -1,0 +1,74 @@
+[
+  {
+    "name": "Sense filtre, també les que no tenen projecte",
+    "selected": [],
+    "scope": "a",
+    "project": null,
+    "visible": true,
+    "defaultId": null
+  },
+  {
+    "name": "Amb una tria, l'afegida ràpida hi queda visible",
+    "selected": ["a1"],
+    "scope": "a",
+    "project": "a1",
+    "visible": true,
+    "defaultId": "a1"
+  },
+  {
+    "name": "Només compten els projectes de cada àmbit",
+    "selected": ["a1", "b1"],
+    "scope": "b",
+    "project": "b1",
+    "visible": true,
+    "defaultId": "b1"
+  },
+  {
+    "name": "La tria d'un àmbit no amaga els altres",
+    "selected": ["a1"],
+    "scope": "b",
+    "project": null,
+    "visible": true,
+    "defaultId": null
+  },
+  {
+    "name": "Una sense projecte queda fora de la tria",
+    "selected": ["a1"],
+    "scope": "a",
+    "project": null,
+    "visible": false,
+    "defaultId": "a1"
+  },
+  {
+    "name": "El segon projecte no queda inclòs",
+    "selected": ["a1"],
+    "scope": "a",
+    "project": "a2",
+    "visible": false,
+    "defaultId": "a1"
+  },
+  {
+    "name": "Amb dos projectes no s'endevina quin toca",
+    "selected": ["a1", "a2"],
+    "scope": "a",
+    "project": "a2",
+    "visible": true,
+    "defaultId": null
+  },
+  {
+    "name": "Un projecte esborrat no amaga tasques",
+    "selected": ["absent"],
+    "scope": "a",
+    "project": "a1",
+    "visible": true,
+    "defaultId": null
+  },
+  {
+    "name": "Un identificador repetit només compta una vegada",
+    "selected": ["a1", "a1"],
+    "scope": "a",
+    "project": "a1",
+    "visible": true,
+    "defaultId": "a1"
+  }
+]

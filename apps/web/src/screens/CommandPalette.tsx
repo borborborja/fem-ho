@@ -1,18 +1,7 @@
-/**
- * La paleta d'ordres. docs/02 §11 (`Cmd/Ctrl+K`).
- *
- * Fa dues coses i cap més: **anar a un lloc** i **obrir una tasca**. Una paleta que ho
- * fa tot —crear, esborrar, canviar preferències— acaba sent un menú amb cerca que ningú
- * recorda, i la gràcia és que amb tres tecles arribis on vas.
- *
- * Les destinacions surten sempre; les tasques, a partir de dos caràcters, i les demana
- * el servidor amb la mateixa normalització catalana que la cerca (docs/01 §11).
- */
-
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { t } from '@fem-ho/contracts';
-import { useApi } from '../app/useApi.js';
-import type { TaskPage } from '../app/types.js';
+import { useTaskSearch } from '../app/useTaskSearch.js';
+import { ErrorBanner } from './BoardScreen.js';
 
 export interface Destination {
   id: string;
@@ -27,6 +16,9 @@ export interface CommandPaletteProps {
   onClose: () => void;
 }
 
+const fold = (value: string): string =>
+  value.trim().toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+
 export function CommandPalette({
   destinations,
   onNavigate,
@@ -34,84 +26,58 @@ export function CommandPalette({
   onClose,
 }: CommandPaletteProps) {
   const [text, setText] = useState('');
-  const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
-  const input = useRef<HTMLInputElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const listId = useId();
+  const { tasks, loading, failed, loadMore } = useTaskSearch(text, 8);
+  const places = destinations.filter((place) => fold(place.label).includes(fold(text)));
+  const total = places.length + tasks.length;
+  const selected = Math.min(active, total - 1);
 
   useEffect(() => {
-    input.current?.focus();
+    const element = dialog.current!;
+    element.showModal();
+    return () => element.close();
   }, []);
 
   useEffect(() => {
-    const timer = setTimeout(() => setQuery(text.trim()), 200);
-    return () => clearTimeout(timer);
-  }, [text]);
-
-  const results = useApi<TaskPage>(
-    query.length >= 2 ? `/api/v1/search?q=${encodeURIComponent(query)}&limit=8` : null,
-  );
-
-  const fold = (value: string): string => value.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/gu, '');
-
-  const places = destinations.filter(
-    (place) => text === '' || fold(place.label).includes(fold(text)),
-  );
-  const tasks = results.data?.data ?? [];
-  const total = places.length + tasks.length;
+    document.getElementById(`${listId}-${selected}`)?.scrollIntoView({ block: 'nearest' });
+  }, [selected, listId]);
 
   const run = (index: number): void => {
     const place = places[index];
-    if (place !== undefined) {
-      onNavigate(place.href);
-      onClose();
-      return;
-    }
     const task = tasks[index - places.length];
-    if (task !== undefined) {
-      onOpenTask(task.id);
-      onClose();
-    }
+    if (place !== undefined) onNavigate(place.href);
+    else if (task !== undefined) onOpenTask(task.id);
+    else return;
+    onClose();
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
+    <dialog
+      ref={dialog}
+      className="femho-palette"
+      aria-label={t('shortcuts.palette')}
       data-testid="command-palette"
-      onMouseDown={(event) => {
+      onCancel={onClose}
+      onKeyDown={(event) => {
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+          event.preventDefault();
+          onClose();
+        }
+      }}
+      onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 80,
-        display: 'grid',
-        placeItems: 'start center',
-        paddingTop: '12vh',
-        background: 'var(--scrim)',
-      }}
     >
-      <div
-        style={{
-          width: '100%',
-          maxWidth: 520,
-          /**
-           * `--panel-bg` i no `--card-bg`.
-           *
-           * En tema fosc, `--card-bg` és un vel blanc del 6%: està fet per posar-se
-           * **damunt d'una superfície opaca**, no per ser-ne una. Com a fons d'un
-           * diàleg deixava veure el tauler a través i l'editor no es podia fer servir.
-           * `--panel-bg` és opac als dos temes, i és el que el disseny validat hi posa.
-           */
-          background: 'var(--panel-bg)',
-          border: '1px solid var(--card-border)',
-          borderRadius: 'var(--radius-card)',
-          boxShadow: 'var(--shadow-dialog)',
-          overflow: 'hidden',
-        }}
-      >
+      <div style={{ background: 'var(--panel-bg)' }}>
         <input
-          ref={input}
+          role="combobox"
+          aria-label={t('palette.placeholder')}
+          aria-controls={listId}
+          aria-expanded={true}
+          aria-activedescendant={selected >= 0 ? `${listId}-${selected}` : undefined}
+          autoComplete="off"
           value={text}
           data-testid="palette-input"
           placeholder={t('palette.placeholder')}
@@ -120,93 +86,43 @@ export function CommandPalette({
             setActive(0);
           }}
           onKeyDown={(event) => {
-            if (event.key === 'ArrowDown') {
+            if (event.nativeEvent.isComposing) return;
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
               event.preventDefault();
-              setActive((current) => (total === 0 ? 0 : (current + 1) % total));
-            }
-            if (event.key === 'ArrowUp') {
+              const delta = event.key === 'ArrowDown' ? 1 : -1;
+              if (total > 0) setActive((selected + delta + total) % total);
+            } else if (event.key === 'Enter') {
               event.preventDefault();
-              setActive((current) => (total === 0 ? 0 : (current - 1 + total) % total));
+              run(selected);
             }
-            if (event.key === 'Enter') {
-              event.preventDefault();
-              run(active);
-            }
-            // `Escape` la tanca **aquí i no al gestor global**: el global no s'activa
-            // mentre el focus és en un camp de text, que és exactament on és ara.
-            if (event.key === 'Escape') {
-              event.preventDefault();
-              onClose();
-            }
-          }}
-          style={{
-            width: '100%',
-            border: 'none',
-            outline: 'none',
-            background: 'transparent',
-            font: 'inherit',
-            fontSize: 15,
-            padding: '16px 18px',
-            color: 'var(--ink)',
-            boxSizing: 'border-box',
           }}
         />
 
-        <div
-          style={{ maxHeight: 340, overflowY: 'auto', borderTop: '1px solid var(--card-border)' }}
-        >
-          {total === 0 ? (
-            <p style={{ margin: 0, padding: 16, fontSize: 12.5, color: 'var(--ink-faint)' }}>
-              {t('palette.empty')}
-            </p>
-          ) : null}
-
+        <div id={listId} role="listbox" aria-busy={loading}>
           {[
-            { title: t('palette.go'), rows: places.map((p) => ({ id: p.id, label: p.label })) },
+            { title: t('palette.go'), rows: places },
             {
               title: t('palette.tasks'),
               rows: tasks.map((task) => ({ id: task.id, label: task.title })),
             },
           ].map((group, groupIndex) =>
             group.rows.length === 0 ? null : (
-              <div key={group.title}>
-                <p
-                  style={{
-                    margin: 0,
-                    padding: '10px 16px 4px',
-                    fontSize: 10.5,
-                    fontWeight: 700,
-                    letterSpacing: '0.04em',
-                    textTransform: 'uppercase',
-                    color: 'var(--ink-faint)',
-                  }}
-                >
-                  {group.title}
-                </p>
+              <div role="group" aria-label={group.title} key={group.title}>
+                <p>{group.title}</p>
                 {group.rows.map((row, rowIndex) => {
                   const index = groupIndex === 0 ? rowIndex : places.length + rowIndex;
                   return (
                     <button
                       key={row.id}
                       type="button"
+                      role="option"
+                      tabIndex={-1}
+                      id={`${listId}-${index}`}
+                      aria-selected={index === selected}
                       data-testid={`palette-item-${row.id}`}
-                      onMouseEnter={() => setActive(index)}
-                      onMouseDown={(event) => {
-                        event.preventDefault();
-                        run(index);
-                      }}
-                      style={{
-                        display: 'block',
-                        width: '100%',
-                        textAlign: 'left',
-                        padding: '10px 16px',
-                        border: 'none',
-                        cursor: 'pointer',
-                        font: 'inherit',
-                        fontSize: 13,
-                        color: 'var(--ink)',
-                        background: index === active ? 'var(--ghost-bg)' : 'transparent',
-                      }}
+                      onPointerMove={() => setActive(index)}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => run(index)}
                     >
                       {row.label}
                     </button>
@@ -216,7 +132,12 @@ export function CommandPalette({
             ),
           )}
         </div>
+        {failed ? (
+          <ErrorBanner onRetry={loadMore} message={t('search.error')} />
+        ) : total === 0 ? (
+          <p role="status">{loading ? t('state.loading') : t('palette.empty')}</p>
+        ) : null}
       </div>
-    </div>
+    </dialog>
   );
 }

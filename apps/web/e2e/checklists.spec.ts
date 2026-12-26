@@ -31,6 +31,9 @@ async function taskWithList(page: import('@playwright/test').Page, title: string
   const modal = page.locator('[data-testid="task-modal"]');
   await expect(modal).toBeVisible();
   await modal.locator('[data-testid="task-new-checklist"]').click();
+  await modal.getByTestId('checklist-name').fill('Compres');
+  await modal.getByTestId('checklist-create').click();
+  await expect(modal.getByTestId('new-checklist-dialog')).toHaveCount(0);
 
   const link = modal.locator('[data-testid^="task-checklist-"]').first();
   await expect(link).toBeVisible();

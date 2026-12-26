@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -24,6 +25,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -34,7 +36,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.testTag
+import kotlinx.coroutines.launch
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -51,10 +56,14 @@ import ho.fem.designsystem.FemhoText
 import ho.fem.designsystem.SubtaskRow
 import ho.fem.designsystem.SubtaskRowActions
 import ho.fem.model.AiMode
+import ho.fem.model.CalendarDate
 import ho.fem.model.Checklist
 import ho.fem.model.Subtask
 import ho.fem.model.Task
 import ho.fem.model.TaskStatus
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
 
 data class TaskDetailLabels(
     val title: String,
@@ -64,6 +73,7 @@ data class TaskDetailLabels(
     val dueDate: String,
     val dueTime: String,
     val deadline: String,
+    val clearField: String,
     val recurrence: String,
     val recurrenceNone: String,
     val recurrenceDaily: String,
@@ -95,21 +105,6 @@ data class TaskDetailLabels(
     val lockWorking: String,
     val takeOverAction: String,
     val takeOverWhere: String,
-    // Compartir (docs/10 §6): el diàleg del tot 24, com la web
-    val share: String,
-    val sharePermission: String,
-    val sharePermissionOptions: List<Pair<String, String>>,
-    val shareRequireName: String,
-    val sharePassword: String,
-    val sharePasswordPlaceholder: String,
-    val shareExpiresAt: String,
-    val shareMaxViews: String,
-    val shareCreate: String,
-    val shareCopy: String,
-    val shareRevoke: String,
-    val shareRevoked: String,
-    val shareOnceWarning: String,
-    val shareClose: String,
     // Adjunts de la tasca
     val attachments: String,
     val addAttachment: String,
@@ -121,7 +116,6 @@ data class TaskDetailLabels(
     val subtasks: String,
     val subtaskToggle: String,
     val checklists: String,
-    val toggle: String,
     val save: String,
     val close: String,
     val emptyChecklists: String,
@@ -140,6 +134,7 @@ private val TaskEditsSaver = mapSaver<Map<String, String?>>(
 @Composable
 fun TaskDetail(
     task: Task,
+    zone: ZoneId,
     subtasks: List<Subtask>,
     checklists: List<Checklist>,
     projects: List<ho.fem.model.Project>,
@@ -168,14 +163,9 @@ fun TaskDetail(
     onDelete: () -> Unit,
     onTakeOver: (String) -> Unit,
     onClose: () -> Unit,
-    /** Els enllaços compartits d'aquesta tasca, per revocar-los. */
-    shares: List<ho.fem.model.ShareSummary> = emptyList(),
-    /** L'URL acabat de crear: surt una sola vegada (del token no se'n pot treure). */
-    createdShareUrl: String? = null,
-    /** Crea un enllaç. POST /shares. Els arguments buits es deixen al servidor. */
-    onCreateShare: (permission: String, requireName: Boolean, password: String?, expiresAt: String?, maxViews: String?) -> Unit = { _, _, _, _, _ -> },
-    onRevokeShare: (String) -> Unit = {},
-    onCopyToClipboard: (String) -> Unit = {},
+    shareContent: @Composable () -> Unit = {},
+    focusChecklistId: String? = null,
+    checklistAction: @Composable (Checklist) -> Unit = {},
     // Adjunts de la tasca
     attachments: List<ho.fem.model.Attachment> = emptyList(),
     attachmentError: String? = null,
@@ -212,14 +202,6 @@ fun TaskDetail(
     var postingComment by remember(task.id) { mutableStateOf(false) }
     var confirmingDiscard by rememberSaveable(task.id) { mutableStateOf(false) }
     var confirmingDelete by rememberSaveable(task.id) { mutableStateOf(false) }
-    // El diàleg de compartir: com el de la web, no es tanca en crear sinó que passa
-    // a mostrar l'URL (docs/10 §6: del token no se'n pot treure).
-    var sharing by remember(task.id) { mutableStateOf(false) }
-    var sharePermission by remember(task.id) { mutableStateOf("view") }
-    var shareRequireName by remember(task.id) { mutableStateOf(false) }
-    var sharePassword by remember(task.id) { mutableStateOf("") }
-    var shareExpiresAt by remember(task.id) { mutableStateOf("") }
-    var shareMaxViews by remember(task.id) { mutableStateOf("") }
     var takingOver by remember(task.id) { mutableStateOf(false) }
 
     // El pany de l'agent (todo 22): locked_until al futur vol dir que la tasca està
@@ -265,7 +247,9 @@ fun TaskDetail(
         onSave = { onSave(edits, modeEdit) },
         onClose = ::close,
         modifier = modifier,
-    ) {
+    ) { scroll ->
+        val scope = rememberCoroutineScope()
+        var reachedList by rememberSaveable(task.id, focusChecklistId) { mutableStateOf(false) }
         OutlinedTextField(
             value = title,
             onValueChange = { edit("title", it, task.title) },
@@ -287,52 +271,31 @@ fun TaskDetail(
 
         aiTaskContent()
 
-        Text(labels.project, color = Femho.colors.inkSoft, fontSize = FemhoText.meta)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            val scopeProjects = projects.filter { it.scopeId == task.scopeId }
-            val options = listOf<Triple<String?, String, String>>(Triple(null, labels.noProject, "task-project-none")) +
-                scopeProjects.map { Triple(it.id, it.name, "task-project-${it.id}") }
-            options.forEach { (optionId, optionLabel, tag) ->
-                Text(
-                    text = optionLabel,
-                    color = if (projectId == optionId) Femho.onBrand else Femho.colors.inkSoft,
-                    fontSize = FemhoText.meta,
-                    fontWeight = if (projectId == optionId) FontWeight.Bold else FontWeight.Medium,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(FemhoShape.pill))
-                        .background(if (projectId == optionId) Femho.colors.plouBlue else Femho.colors.ghostBg)
-                        .clickable { edit("project_id", optionId, task.projectId) }
-                        .heightIn(min = FemhoSize.touch)
-                        .padding(horizontal = 12.dp, vertical = 12.dp)
-                        .testTag(tag),
-                )
-            }
+        TaskProjectField(labels, projects.filter { it.scopeId == task.scopeId }, projectId) {
+            edit("project_id", it, task.projectId)
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            OutlinedTextField(
-                value = dueDate,
-                onValueChange = { edit("due_date", it.ifBlank { null }, task.dueDate) },
-                singleLine = true,
-                label = { Text(labels.dueDate) },
-                modifier = Modifier.weight(1f).testTag("task-due-date"),
-            )
-            OutlinedTextField(
-                value = dueTime,
-                onValueChange = { edit("due_time", it.ifBlank { null }, task.dueTime) },
-                singleLine = true,
-                label = { Text(labels.dueTime) },
-                modifier = Modifier.weight(1f).testTag("task-due-time"),
-            )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TaskDateField(
+                labels.dueDate, runCatching { LocalDate.parse(dueDate) }.getOrNull(), zone,
+                "task-due-date", labels.clearField, Modifier.weight(1.25f),
+            ) { edit("due_date", it?.toString(), task.dueDate) }
+            TaskTimeField(
+                labels.dueTime, runCatching { LocalTime.parse(dueTime) }.getOrNull(), zone,
+                labels.clearField, Modifier.weight(1f),
+            ) { edit("due_time", it, task.dueTime) }
         }
 
-        OutlinedTextField(
-            value = deadline,
-            onValueChange = { edit("deadline", it.ifBlank { null }, task.deadline) },
-            singleLine = true,
-            label = { Text(labels.deadline) },
-            modifier = Modifier.fillMaxWidth().testTag("task-deadline"),
-        )
+        TaskDateField(
+            labels.deadline, CalendarDate.event(deadline, false, zone)?.day, zone,
+            "task-deadline", labels.clearField, Modifier.fillMaxWidth(),
+        ) { day ->
+            // Si es recupera el dia original també se'n conserva l'hora exacta, fins i
+            // tot per a tasques rebudes de CalDAV amb un termini a migdia.
+            val original = task.deadline?.let { CalendarDate.event(it, false, zone)?.day }
+            val value = if (day == original) task.deadline else day?.let { CalendarDate.lastInstantOfDay(it, zone).toString() }
+            edit("deadline", value, task.deadline)
+        }
 
         Text(labels.recurrence, color = Femho.colors.inkSoft, fontSize = FemhoText.meta)
         val recurrences = listOf(
@@ -662,17 +625,37 @@ fun TaskDetail(
             EmptyState(labels.emptyChecklists)
         } else {
             checklists.forEach { checklist ->
-                Text(
-                    text = checklist.name,
-                    color = Femho.colors.inkSoft,
-                    fontSize = FemhoText.body,
-                    fontWeight = FontWeight.SemiBold,
-                )
+                // Desplacem la capçalera a la part superior una sola vegada. Fer visible
+                // només el primer ítem el deixava al peu, amb la resta de la llista amagada.
+                val anchor = if (focusChecklistId == checklist.id && !reachedList) {
+                    Modifier.onGloballyPositioned { row ->
+                        if (!reachedList && scroll.viewportSize > 0) {
+                            reachedList = true
+                            val top = row.positionInParent().y.toInt()
+                            scope.launch { scroll.scrollTo((top - scroll.viewportSize / 6).coerceAtLeast(0)) }
+                        }
+                    }
+                } else Modifier
+                Row(
+                    modifier = Modifier.fillMaxWidth().then(anchor)
+                        .testTag("task-list-${checklist.id}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = checklist.name,
+                        color = Femho.colors.inkSoft,
+                        fontSize = FemhoText.body,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    checklistAction(checklist)
+                }
                 checklist.items.forEach { item ->
                     ChecklistRow(
                         text = item.text,
                         done = item.done,
-                        toggleLabel = labels.toggle,
+                        toggleLabel = labels.subtaskToggle.replace("{text}", item.text),
                         onToggle = { onToggleItem(item.id, !item.done) },
                     )
                 }
@@ -687,7 +670,7 @@ fun TaskDetail(
             comments.forEach { comment ->
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        text = comment.authorName ?: comment.authorId.orEmpty(),
+                        text = comment.authorName ?: people.firstOrNull { it.id == comment.authorId }?.name.orEmpty(),
                         color = Femho.colors.inkSoft,
                         fontSize = FemhoText.meta,
                         fontWeight = FontWeight.SemiBold,
@@ -844,187 +827,7 @@ fun TaskDetail(
             )
         }
 
-        // Compartir: el diàleg del tot 24, com la web (ShareTaskDialog).
-        if (!sharing) {
-            Text(
-                text = labels.share,
-                color = Femho.colors.ink,
-                fontSize = FemhoText.body,
-                modifier = Modifier
-                    .clickable { sharing = true }
-                    .heightIn(min = FemhoSize.touch)
-                    .padding(vertical = 10.dp)
-                    .testTag("task-share"),
-            )
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(FemhoShape.card))
-                    .background(Femho.colors.cardBg)
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(labels.sharePermission, color = Femho.colors.inkSoft, fontSize = FemhoText.meta)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    labels.sharePermissionOptions.forEach { (value, optionLabel) ->
-                        Text(
-                            text = optionLabel,
-                            color = if (sharePermission == value) Femho.onBrand else Femho.colors.inkSoft,
-                            fontSize = FemhoText.meta,
-                            fontWeight = if (sharePermission == value) FontWeight.Bold else FontWeight.Medium,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(FemhoShape.pill))
-                                .background(if (sharePermission == value) Femho.colors.plouBlue else Femho.colors.ghostBg)
-                                .clickable { sharePermission = value }
-                                .padding(horizontal = 10.dp, vertical = 8.dp)
-                                .testTag("task-share-permission-$value"),
-                        )
-                    }
-                }
-
-                Text(
-                    text = labels.shareRequireName,
-                    color = if (shareRequireName) Femho.colors.ink else Femho.colors.inkSoft,
-                    fontSize = FemhoText.body,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { shareRequireName = !shareRequireName }
-                        .heightIn(min = FemhoSize.touch)
-                        .padding(vertical = 6.dp)
-                        .testTag("task-share-require-name"),
-                )
-
-                androidx.compose.material3.TextField(
-                    value = sharePassword,
-                    onValueChange = { sharePassword = it },
-                    label = { Text(labels.sharePassword) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("task-share-password"),
-                )
-                androidx.compose.material3.TextField(
-                    value = shareExpiresAt,
-                    onValueChange = { shareExpiresAt = it },
-                    label = { Text(labels.shareExpiresAt) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("task-share-expires"),
-                )
-                androidx.compose.material3.TextField(
-                    value = shareMaxViews,
-                    onValueChange = { shareMaxViews = it },
-                    label = { Text(labels.shareMaxViews) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("task-share-maxviews"),
-                )
-
-                Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                    Text(
-                        text = labels.shareCreate,
-                        color = Femho.onBrand,
-                        fontSize = FemhoText.body,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .clickable {
-                                onCreateShare(
-                                    sharePermission,
-                                    shareRequireName,
-                                    sharePassword.ifBlank { null },
-                                    shareExpiresAt.ifBlank { null },
-                                    shareMaxViews.ifBlank { null },
-                                )
-                            }
-                            .heightIn(min = FemhoSize.touch)
-                            .padding(vertical = 10.dp)
-                            .testTag("task-share-create"),
-                    )
-                    Text(
-                        text = labels.shareClose,
-                        color = Femho.colors.inkSoft,
-                        fontSize = FemhoText.body,
-                        modifier = Modifier
-                            .clickable { sharing = false }
-                            .heightIn(min = FemhoSize.touch)
-                            .padding(vertical = 10.dp)
-                            .testTag("task-share-close"),
-                    )
-                }
-            }
-        }
-
-        // L'URL acabat de crear: es mostra una sola vegada (del token no se'n pot treure).
-        if (createdShareUrl != null) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(FemhoShape.card))
-                    .background(Femho.colors.cardBg)
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    text = createdShareUrl,
-                    color = Femho.colors.ink,
-                    fontSize = FemhoText.meta,
-                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                    modifier = Modifier.testTag("task-share-url"),
-                )
-                Text(
-                    text = labels.shareOnceWarning,
-                    color = Femho.colors.dangerText,
-                    fontSize = FemhoText.meta,
-                )
-                Text(
-                    text = labels.shareCopy,
-                    color = Femho.onBrand,
-                    fontSize = FemhoText.body,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .clickable { onCopyToClipboard(createdShareUrl) }
-                        .heightIn(min = FemhoSize.touch)
-                        .padding(vertical = 8.dp)
-                        .testTag("task-share-copy"),
-                )
-            }
-        }
-
-        // Els enllaços existents, amb el botó de revocar (DELETE /shares/{id}).
-        if (shares.isNotEmpty()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(FemhoShape.card))
-                    .background(Femho.colors.cardBg)
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                shares.forEach { share ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = if (share.revokedAt != null) labels.shareRevoked else share.permission.name.lowercase(),
-                            color = if (share.revokedAt != null) Femho.colors.inkFaint else Femho.colors.ink,
-                            fontSize = FemhoText.meta,
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (share.revokedAt == null) {
-                            Text(
-                                text = labels.shareRevoke,
-                                color = Femho.colors.dangerText,
-                                fontSize = FemhoText.body,
-                                modifier = Modifier
-                                    .clickable { onRevokeShare(share.id) }
-                                    .heightIn(min = FemhoSize.touch)
-                                    .padding(vertical = 8.dp)
-                                    .testTag("task-share-revoke-${share.id}"),
-                            )
-                        }
-                    }
-                }
-            }
-        }
+        key(task.id) { shareContent() }
 
         // Els adjunts: llista, pujada amb selector, baixada i esborrat.
         Text(labels.attachments, color = Femho.colors.inkSoft, fontSize = FemhoText.meta)
@@ -1098,7 +901,7 @@ private fun TaskDetailLayout(
     onSave: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier,
-    content: @Composable () -> Unit,
+    content: @Composable (ScrollState) -> Unit,
 ) {
     val scroll = key(taskId) { rememberScrollState() }
     Column(
@@ -1144,7 +947,7 @@ private fun TaskDetailLayout(
                 .testTag("task-detail-content"),
             verticalArrangement = Arrangement.spacedBy(FemhoSize.columnGap),
         ) {
-            content()
+            content(scroll)
         }
     }
 }

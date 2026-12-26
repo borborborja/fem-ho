@@ -87,7 +87,7 @@ fun StatusCircle(
                     Modifier.border(2.dp, Femho.colors.cardBorder, CircleShape)
                 },
             )
-            .clickable(role = Role.Checkbox, onClick = onClick)
+            .toggleable(value = done, role = Role.Checkbox, onValueChange = { onClick() })
             .semantics { this.contentDescription = contentDescription },
         contentAlignment = Alignment.Center,
     ) {

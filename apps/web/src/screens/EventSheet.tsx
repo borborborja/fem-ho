@@ -1,130 +1,133 @@
-import { getLocale, longDay, shortTime, t } from '@fem-ho/contracts';
-import type { EventOccurrence } from '../app/types.js';
+import { useEffect, useRef } from 'react';
+import { getLocale, localDateOf, longDay, shortTime, t } from '@fem-ho/contracts';
+import { Attachments } from '../app/Attachments.js';
+import { failureText } from '../app/api.js';
+import { useMutation } from '../app/useApi.js';
+import type { EventOccurrence, InboxMail } from '../app/types.js';
 
-export interface EventSheetProps {
-  occurrence: EventOccurrence;
+interface EventSheetProps {
+  item: EventOccurrence | InboxMail;
   timezone: string;
   onClose: () => void;
-  onToggleInbox: () => void;
+  onToggleInbox: () => Promise<void>;
   onEdit?: (() => void) | undefined;
   onDelete?: (() => void) | undefined;
 }
 
+function eventTime(event: EventOccurrence, timezone: string): string {
+  const locale = getLocale();
+  const start = new Date(event.starts_at);
+  const end = new Date(event.ends_at);
+  if (event.all_day) {
+    // El final d'una cita de tot el dia és exclusiu i la data és civil.
+    const last = new Date(end.getTime() - 1);
+    const first = longDay(locale, start, 'UTC');
+    return last <= start || localDateOf('UTC', start) === localDateOf('UTC', last)
+      ? first
+      : `${first} – ${longDay(locale, last, 'UTC')}`;
+  }
+  const first = `${longDay(locale, start, timezone)} · ${shortTime(locale, start, timezone)}`;
+  if (end <= start) return first;
+  const last = shortTime(locale, end, timezone);
+  return localDateOf(timezone, start) === localDateOf(timezone, end)
+    ? `${first} – ${last}`
+    : `${first} – ${longDay(locale, end, timezone)} · ${last}`;
+}
+
 export function EventSheet({
-  occurrence,
+  item,
   timezone,
   onClose,
   onToggleInbox,
   onEdit,
   onDelete,
 }: EventSheetProps) {
-  const locale = getLocale();
-  const inici = new Date(occurrence.starts_at);
-  const quan = occurrence.all_day
-    ? longDay(locale, inici, 'UTC')
-    : `${longDay(locale, inici, timezone)} · ${shortTime(locale, inici, timezone)}`;
+  const dialog = useRef<HTMLDialogElement>(null);
+  const toggle = useMutation(onToggleInbox);
+  const title = 'event_id' in item ? item.summary : item.subject || t('inbox.mail.noSubject');
+
+  useEffect(() => {
+    const element = dialog.current!;
+    element.showModal();
+    return () => element.close();
+  }, []);
 
   return (
-    <div
+    <dialog
+      ref={dialog}
       data-testid="event-sheet"
-      role="dialog"
-      aria-modal="true"
-      aria-label={occurrence.summary}
-      onClick={onClose}
-      style={{
-        position: 'fixed',
-        inset: 0,
-        background: 'var(--scrim)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: 20,
-        zIndex: 60,
+      className="calendar-detail"
+      aria-label={title}
+      onCancel={onClose}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
       }}
     >
-      <div
-        // El vel tanca; el panell no. Sense això, clicar dins el tancaria.
-        onClick={(event) => event.stopPropagation()}
-        style={{
-          background: 'var(--card-bg)',
-          border: '1px solid var(--card-border)',
-          borderRadius: 'var(--radius-card)',
-          boxShadow: 'var(--card-shadow)',
-          padding: 22,
-          width: 'min(420px, 100%)',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 12,
-        }}
-      >
-        <div style={{ fontSize: 17, fontWeight: 700, color: 'var(--ink)' }}>
-          {occurrence.summary}
-        </div>
-        <div style={{ fontSize: 12.5, color: 'var(--ink-soft)' }}>{quan}</div>
-        {occurrence.location == null || occurrence.location === '' ? null : (
-          <div style={{ fontSize: 12.5, color: 'var(--ink-soft)' }}>{occurrence.location}</div>
+      <div>
+        <h2>{title}</h2>
+        {'event_id' in item ? (
+          <>
+            <span>{eventTime(item, timezone)}</span>
+            {item.location && <span>{item.location}</span>}
+            {item.description && <div style={{ whiteSpace: 'pre-wrap' }}>{item.description}</div>}
+            <Attachments
+              parent="events"
+              parentId={item.event_id}
+              readOnly
+              label={(text) => <strong>{text}</strong>}
+            />
+          </>
+        ) : (
+          <>
+            <span>
+              {[item.from_name, item.from_address].filter(Boolean).join(' · ') ||
+                t('inbox.mail.unknownSender')}
+            </span>
+            {item.received_at && (
+              <span>
+                {longDay(getLocale(), new Date(item.received_at), timezone)} ·{' '}
+                {shortTime(getLocale(), new Date(item.received_at), timezone)}
+              </span>
+            )}
+            <span>{[item.account_name, item.folder].filter(Boolean).join(' · ')}</span>
+          </>
         )}
-        {occurrence.description ? (
-          <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-            {occurrence.description}
-          </div>
-        ) : null}
 
-        {/*
-          L'estat, amb paraules. La vora discontínua de la graella diu el mateix, però qui
-          hi arriba per primera vegada no té per què saber-ho.
-        */}
-        <div
-          data-testid="event-sheet-state"
-          style={{
-            fontSize: 12,
-            fontWeight: 600,
-            color: 'var(--ink-soft)',
-            background: 'var(--tag-bg)',
-            borderRadius: 10,
-            padding: '8px 10px',
-          }}
-        >
-          {occurrence.in_inbox ? t('calendar.event.inInbox') : t('calendar.event.notInInbox')}
+        <div data-testid="event-sheet-state" className="calendar-inbox-state">
+          {item.in_inbox ? t('calendar.event.inInbox') : t('calendar.event.notInInbox')}
         </div>
 
-        <div
-          style={{
-            display: 'flex',
-            gap: 8,
-            flexWrap: 'wrap',
-            justifyContent: 'flex-end',
-            paddingTop: 4,
-          }}
-        >
-          {onEdit ? (
+        {toggle.error && <div role="alert">{failureText(toggle.error)}</div>}
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+          {onEdit && (
             <button type="button" className="plou-btn" onClick={onEdit}>
               {t('calendar.google.edit')}
             </button>
-          ) : null}
-          {onDelete ? (
+          )}
+          {onDelete && (
             <button type="button" className="plou-btn plou-btn-ghost" onClick={onDelete}>
               {t('nav.delete')}
             </button>
-          ) : null}
+          )}
           <button
             type="button"
             className="plou-btn plou-btn-ghost"
             data-testid="event-sheet-close"
             onClick={onClose}
           >
-            {t('nav.cancel')}
+            {t('nav.close')}
           </button>
           <button
             type="button"
             className="plou-btn plou-btn-primary"
             data-testid="event-sheet-toggle"
-            onClick={onToggleInbox}
+            disabled={toggle.busy}
+            onClick={() => void toggle.run()}
           >
-            {occurrence.in_inbox ? t('calendar.event.fromInbox') : t('calendar.event.toInbox')}
+            {item.in_inbox ? t('calendar.event.fromInbox') : t('calendar.event.toInbox')}
           </button>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }

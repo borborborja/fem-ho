@@ -9,237 +9,256 @@
  * viatjaria a qualsevol lloc que l'usuari obrís des d'aquí.
  */
 
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { t } from '@fem-ho/contracts';
 import { ChecklistRow, EmptyState } from '@fem-ho/design-system/femho';
-import { request } from '../app/api.js';
+import { ApiError, request } from '../app/api.js';
+
+interface Item {
+  id: string;
+  text: string;
+  done: boolean;
+}
+
+interface Comment {
+  id: string;
+  body: string;
+  guest_name: string | null;
+}
 
 interface ShareView {
+  visit: string;
   permission: 'view' | 'check' | 'comment';
-  task: { id: string; title: string; description: string | null } | null;
-  checklists: {
-    id: string;
-    name: string;
-    items: { id: string; text: string; done: boolean }[];
-  }[];
-  comments: { id: string; body: string; guest_name: string | null }[];
+  task?: { id: string; title: string; description: string | null };
+  checklists: { id: string; name: string; items: Item[] }[];
+  comments: Comment[];
 }
 
 export function PublicShareScreen({ token }: { token: string }) {
+  const path = `/s/${token}`;
   const [view, setView] = useState<ShareView | null>(null);
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
-  const [needs, setNeeds] = useState<{ name: boolean; password: boolean } | null>(null);
+  const [needs, setNeeds] = useState<'name' | 'password' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [comment, setComment] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [expired, setExpired] = useState(false);
 
-  const open = async (): Promise<void> => {
-    setError(null);
-    try {
-      const result = await request<ShareView>(`/s/${token}`, {
-        method: 'POST',
-        body: {
-          name: name === '' ? undefined : name,
-          password: password === '' ? undefined : password,
-        },
-      });
-      setView(result);
-      setNeeds(null);
-    } catch (cause) {
-      /**
-       * El servidor respon `401` amb el motiu, i **la mateixa forma tant si l'enllaç
-       * existeix com si no** (docs/10 §4): `unavailable` cobreix el revocat, el caducat,
-       * el que ha esgotat visites i el que no ha existit mai. Aquí es tradueixen només
-       * els dos que demanen alguna cosa a l'usuari; la resta és un missatge únic, perquè
-       * distingir-los diria si l'enllaç va existir.
-       */
-      const reason = (cause as { problem?: { reason?: string } }).problem?.reason;
-      const body = cause instanceof Error ? cause.message : '';
-      const wants =
-        reason ??
-        (body.includes('needs_password')
-          ? 'needs_password'
-          : body.includes('needs_name')
-            ? 'needs_name'
-            : 'unavailable');
-
-      if (wants === 'needs_password' || wants === 'needs_name') {
-        setNeeds({ name: wants === 'needs_name', password: wants === 'needs_password' });
-        return;
+  const open = useCallback(
+    async (name: string, password: string) => {
+      setError(null);
+      setBusy(true);
+      try {
+        const result = await request<ShareView>(path, {
+          method: 'POST',
+          body: { name: name.trim() || undefined, password: password || undefined },
+        });
+        setView(result);
+        setPassword('');
+        setNeeds(null);
+      } catch (cause) {
+        const reason = (cause as { problem?: { reason?: string } }).problem?.reason;
+        if (reason === 'needs_password') {
+          setNeeds('password');
+          if (password) setError(t('share.denied'));
+        } else if (reason === 'needs_name') {
+          setNeeds('name');
+        } else {
+          setError(t(reason === 'locked' ? 'share.wait' : 'error.unreachable'));
+        }
+      } finally {
+        setBusy(false);
       }
-      setError(t('share.wrong'));
-    }
-  };
-
-  // Primer intent en muntar: la majoria d'enllaços no demanen res.
-  useState(() => {
-    void open();
-  });
-
-  const shell = (children: React.ReactNode) => (
-    <main
-      style={{
-        minHeight: '100vh',
-        display: 'grid',
-        placeItems: 'start center',
-        padding: '48px 20px',
-        background: 'var(--page-bg)',
-      }}
-    >
-      <div style={{ width: '100%', maxWidth: 620, display: 'grid', gap: 16 }}>{children}</div>
-    </main>
+    },
+    [path],
   );
 
-  if (view === null) {
-    return shell(
-      <form
-        data-testid="share-gate"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void open();
-        }}
-        style={{
-          background: 'var(--card-bg)',
-          border: '1px solid var(--card-border)',
-          borderRadius: 'var(--radius-card)',
-          boxShadow: 'var(--card-shadow)',
-          padding: '32px 28px',
-          display: 'grid',
-          gap: 12,
-        }}
-      >
-        <h1 style={{ margin: 0, fontSize: 19, fontWeight: 800, color: 'var(--ink)' }}>Fem-ho</h1>
+  // Cada POST compta una visita. StrictMode torna a executar els efectes i
+  // un enllaç d'un sol ús no pot rebre dues obertures per un sol gest.
+  const opened = useRef(false);
+  useEffect(() => {
+    if (opened.current) return;
+    opened.current = true;
+    void open('', '');
+  }, [open]);
 
-        {needs?.name === true ? (
-          <input
-            className="plou-input"
-            data-testid="share-name"
-            value={name}
-            placeholder={t('share.enterName')}
-            onChange={(event) => setName(event.target.value)}
-          />
-        ) : null}
-
-        {needs?.password === true ? (
-          <input
-            className="plou-input"
-            type="password"
-            data-testid="share-password-input"
-            value={password}
-            placeholder={t('share.enterPassword')}
-            onChange={(event) => setPassword(event.target.value)}
-          />
-        ) : null}
-
-        {error !== null ? (
-          <p role="alert" style={{ margin: 0, fontSize: 12.5, color: 'var(--danger-text)' }}>
-            {error}
-          </p>
-        ) : null}
-
-        {needs !== null || error !== null ? (
-          <button type="submit" className="plou-btn plou-btn-primary" data-testid="share-enter">
-            {t('share.enter')}
-          </button>
-        ) : (
-          <p style={{ margin: 0, fontSize: 13, color: 'var(--ink-faint)' }}>{t('state.loading')}</p>
-        )}
-      </form>,
+  if (!view) {
+    return (
+      <main className="public-share">
+        <form
+          className="public-share-card"
+          data-testid="share-gate"
+          aria-busy={busy}
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!busy) void open(name, password);
+          }}
+        >
+          <h1>Fem-ho</h1>
+          {needs === 'name' && (
+            <label>
+              {t('share.enterName')}
+              <input
+                autoFocus
+                required
+                autoComplete="name"
+                className="plou-input"
+                data-testid="share-name"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+              />
+            </label>
+          )}
+          {needs === 'password' && (
+            <label>
+              {t('share.enterPassword')}
+              <input
+                autoFocus
+                required
+                autoComplete="current-password"
+                className="plou-input"
+                type="password"
+                data-testid="share-password-input"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+              />
+            </label>
+          )}
+          {error && (
+            <p className="task-error" role="alert">
+              {error}
+            </p>
+          )}
+          {needs || error ? (
+            <button
+              type="submit"
+              className="plou-btn plou-btn-primary"
+              data-testid="share-enter"
+              disabled={
+                busy || (needs === 'name' && !name.trim()) || (needs === 'password' && !password)
+              }
+            >
+              {t(busy ? 'state.loading' : needs ? 'share.enter' : 'nav.retry')}
+            </button>
+          ) : (
+            <p role="status">{t('state.loading')}</p>
+          )}
+        </form>
+      </main>
     );
   }
 
-  const canCheck = view.permission === 'check' || view.permission === 'comment';
+  const canCheck = view.permission !== 'view' && !expired;
+  const canComment = view.task && view.permission === 'comment';
+  // Reobrir després de cada acció gastava dues visites més i perdia la
+  // identitat del convidat. La resposta de l'escriptura ja té el valor desat.
+  const save = async (item?: Item) => {
+    if (busy || !canCheck || (!item && !comment.trim())) return;
+    setBusy(true);
+    setError(null);
+    try {
+      if (item) {
+        const { item: saved } = await request<{ item: Item }>(`${path}/items/${item.id}`, {
+          method: 'POST',
+          body: { visit: view.visit, done: !item.done },
+        });
+        setView({
+          ...view,
+          checklists: view.checklists.map((list) => ({
+            ...list,
+            items: list.items.map((row) => (row.id === saved.id ? saved : row)),
+          })),
+        });
+      } else {
+        const saved = await request<Comment>(`${path}/comments`, {
+          method: 'POST',
+          body: { visit: view.visit, body: comment.trim() },
+        });
+        setView({ ...view, comments: [...view.comments, saved] });
+        setComment((current) => (current === comment ? '' : current));
+      }
+    } catch (cause) {
+      const closed = cause instanceof ApiError && (cause.status === 401 || cause.status === 403);
+      setExpired(closed);
+      setError(t(closed ? 'share.expired' : 'share.saveFailed'));
+    } finally {
+      setBusy(false);
+    }
+  };
 
-  return shell(
-    <>
-      <article
-        data-testid="share-content"
-        style={{
-          background: 'var(--card-bg)',
-          border: '1px solid var(--card-border)',
-          borderRadius: 'var(--radius-card)',
-          boxShadow: 'var(--card-shadow)',
-          padding: '26px 24px',
-          display: 'grid',
-          gap: 14,
-        }}
-      >
-        <h1 style={{ margin: 0, fontSize: 21, fontWeight: 800, color: 'var(--ink)' }}>
-          {view.task?.title ?? ''}
-        </h1>
-        {view.task?.description === null || view.task?.description === undefined ? null : (
-          <p style={{ margin: 0, fontSize: 13.5, color: 'var(--ink-soft)', lineHeight: 1.5 }}>
-            {view.task.description}
-          </p>
-        )}
-
-        {view.checklists.map((checklist) => (
-          <section key={checklist.id} style={{ display: 'grid', gap: 3 }}>
-            <h2 style={{ margin: 0, fontSize: 13, fontWeight: 700, color: 'var(--ink)' }}>
-              {checklist.name}
-            </h2>
-            {checklist.items.length === 0 ? (
+  return (
+    <main className="public-share">
+      <article className="public-share-card" data-testid="share-content" aria-busy={busy}>
+        <header>
+          <div className="public-share-meta">
+            Fem-ho · {t(`share.permission.${view.permission}`)}
+          </div>
+          <h1>{view.task?.title ?? view.checklists[0]?.name ?? t('share.targetUnavailable')}</h1>
+        </header>
+        {view.task?.description && <p>{view.task.description}</p>}
+        {view.checklists.map((list) => (
+          <section key={list.id}>
+            {view.task && <h2>{list.name}</h2>}
+            {list.items.length === 0 ? (
               <EmptyState>{t('checklist.empty')}</EmptyState>
             ) : (
-              checklist.items.map((item) => (
+              list.items.map((item) => (
                 <ChecklistRow
                   key={item.id}
                   text={item.text}
+                  style={{ position: 'relative', minHeight: 44 }}
                   done={item.done}
                   toggleLabel={t('checklist.toggleItem', { text: item.text })}
-                  onToggle={
-                    canCheck
-                      ? () => {
-                          void request(`/s/${token}/items/${item.id}`, {
-                            method: 'POST',
-                            body: { done: !item.done },
-                          }).then(() => {
-                            void open();
-                          });
-                        }
-                      : undefined
-                  }
+                  onToggle={canCheck && !busy ? () => void save(item) : undefined}
                 />
               ))
             )}
           </section>
         ))}
-      </article>
-
-      {view.permission === 'comment' ? (
-        <div style={{ display: 'grid', gap: 8 }}>
-          {view.comments.map((entry) => (
-            <div key={entry.id} style={{ fontSize: 12.5, color: 'var(--ink)' }}>
-              <strong style={{ fontWeight: 700 }}>{entry.guest_name ?? ''}</strong> {entry.body}
+        {canComment && (
+          <section>
+            <h2>{t('task.comments')}</h2>
+            <div aria-live="polite">
+              {view.comments.map((entry) => (
+                <div key={entry.id} className="public-share-comment">
+                  {entry.guest_name && <strong>{entry.guest_name}</strong>}
+                  <p>{entry.body}</p>
+                </div>
+              ))}
             </div>
-          ))}
-          <div style={{ display: 'flex', gap: 8 }}>
-            <input
-              className="plou-input"
-              data-testid="share-comment"
-              value={comment}
-              placeholder={t('task.newComment')}
-              onChange={(event) => setComment(event.target.value)}
-            />
-            <button
-              type="button"
-              className="plou-btn plou-btn-primary"
-              onClick={() => {
-                if (comment.trim() === '') return;
-                void request(`/s/${token}/comments`, {
-                  method: 'POST',
-                  body: { body: comment.trim() },
-                }).then(() => {
-                  setComment('');
-                  void open();
-                });
+            <form
+              className="public-share-compose"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void save();
               }}
             >
-              {t('task.send')}
-            </button>
-          </div>
-        </div>
-      ) : null}
-    </>,
+              <input
+                className="plou-input"
+                data-testid="share-comment"
+                value={comment}
+                aria-label={t('task.newComment')}
+                placeholder={t('task.newComment')}
+                readOnly={expired}
+                onChange={(event) => setComment(event.target.value)}
+              />
+              <button
+                type="submit"
+                className="plou-btn plou-btn-primary"
+                disabled={busy || expired || !comment.trim()}
+              >
+                {t('task.send')}
+              </button>
+            </form>
+          </section>
+        )}
+        {error && (
+          <p className="task-error" role="alert">
+            {error}
+          </p>
+        )}
+      </article>
+    </main>
   );
 }

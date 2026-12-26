@@ -1783,7 +1783,7 @@ paths:
                 password: { type: [string, 'null'] }
                 require_name: { type: boolean, default: false }
                 expires_at: { type: [string, 'null'], format: date-time }
-                max_views: { type: [integer, 'null'] }
+                max_views: { type: [integer, 'null'], minimum: 1, maximum: 2147483647 }
       responses:
         '201':
           description: Creat. Porta l'URL, i és l'única vegada.
@@ -1851,7 +1851,7 @@ paths:
               properties:
                 permission: { type: string, enum: [view, check, comment] }
                 expires_at: { type: [string, 'null'], format: date-time }
-                max_views: { type: [integer, 'null'] }
+                max_views: { type: [integer, 'null'], minimum: 1, maximum: 2147483647 }
                 require_name: { type: boolean }
                 password:
                   type: [string, 'null']
@@ -6515,6 +6515,9 @@ components:
         id: { type: string }
         task_id: { type: [string, 'null'] }
         checklist_id: { type: [string, 'null'] }
+        target_title:
+          type: string
+          description: A la llista de la sessió, només per a tasques o llistes que encara pot llegir.
         permission:
           type: string
           enum: [view, check, comment]
@@ -6523,7 +6526,7 @@ components:
           type: boolean
           description: Si en té, no quina. La contrasenya es guarda amb argon2id.
         expires_at: { type: [string, 'null'], format: date-time }
-        max_views: { type: [integer, 'null'] }
+        max_views: { type: [integer, 'null'], minimum: 1, maximum: 2147483647 }
         view_count: { type: integer }
         created_at: { type: string, format: date-time }
         revoked_at: { type: [string, 'null'], format: date-time }

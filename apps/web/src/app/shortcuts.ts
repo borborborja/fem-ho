@@ -38,6 +38,14 @@ export function installShortcuts(handlers: ShortcutHandlers): () => void {
   let prefixAt = 0;
 
   const onKey = (event: KeyboardEvent): void => {
+    // Un diàleg té el seu propi teclat. Una tecla dirigida a la fitxa
+    // no ha de canviar la pantalla que hi ha al darrere.
+    if (
+      event.defaultPrevented ||
+      event.isComposing ||
+      document.querySelector('dialog[open], [aria-modal="true"]')
+    )
+      return;
     // Escape val SEMPRE, també escrivint: és la manera de sortir d'un camp.
     if (event.key === 'Escape') {
       handlers.onEscape();

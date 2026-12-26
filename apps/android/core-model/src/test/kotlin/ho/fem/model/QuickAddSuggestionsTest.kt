@@ -115,4 +115,18 @@ class QuickAddSuggestionsTest {
         assertEquals(1, found.size)
         assertEquals("Feina/Client Salt", found[0].label)
     }
+
+    @Test
+    fun `el nom complet amb un espai permet crear amb Enter`() {
+        assertTrue(suggestions("@Anna ").isEmpty())
+        assertTrue(suggestions("#Feina/Client Salt ").isEmpty())
+        assertTrue(suggestions("#Feina \$Tasca ").isEmpty())
+    }
+
+    @Test
+    fun `l àmbit limita les tipologies i el correu no obre el menú`() {
+        assertTrue(suggestions("info@An").isEmpty())
+        assertTrue(suggestions("#Personal $").isEmpty())
+        assertEquals(1, suggestions("#Feina $").size)
+    }
 }

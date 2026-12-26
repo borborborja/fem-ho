@@ -10,9 +10,10 @@
  * amb aquestes paraules.
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   eventDateOf,
+  projectFilter,
   getLocale,
   localDateOf,
   localDayBounds,
@@ -25,14 +26,24 @@ import {
   weekdayNames,
 } from '@fem-ho/contracts';
 import { DayView, MonthView, WeekView, useIsMobile } from '@fem-ho/design-system/femho';
-import { generatePosition, type QuickAddContext } from '@fem-ho/contracts';
-import { api } from '../app/api.js';
+import { generatePosition } from '@fem-ho/contracts';
+import { api, failureText } from '../app/api.js';
 import { v7 as uuidv7 } from 'uuid';
 import { useSession, useSessionData } from '../app/session.js';
 import { useAppearance } from '../app/theme.js';
+import { loadTaskPages } from '../app/task-pages.js';
+import { useToasts } from '../app/toasts.js';
 import { useApi } from '../app/useApi.js';
 import { useRouter } from '../app/router.js';
-import type { Calendar, EventOccurrence, Inbox, InboxMail, Task, TaskPage } from '../app/types.js';
+import { useQuickAddContext } from '../board/useQuickAddContext.js';
+import type {
+  ScopeSettingsPage,
+  Calendar,
+  EventOccurrence,
+  Inbox,
+  InboxMail,
+} from '../app/types.js';
+import { useColumnGroups, useInboxActions } from '../board/useInboxActions.js';
 import { InboxRail } from '../board/InboxRail.js';
 import { ColumnQuickAdd } from '../board/ColumnQuickAdd.js';
 import type { QuickAddProps } from '../board/QuickAdd.js';
@@ -43,25 +54,6 @@ import { SourceIcon } from '../board/SourceIcon.js';
 import { ErrorBanner } from './BoardScreen.js';
 
 type Mode = 'month' | 'week' | 'day';
-
-async function loadTaskPages(path: string, signal: AbortSignal): Promise<Task[]> {
-  const tasks = new Map<string, Task>();
-  const cursors = new Set<string>();
-  let cursor: string | null = null;
-  do {
-    const page: TaskPage = await api.get(
-      cursor === null ? path : `${path}&cursor=${encodeURIComponent(cursor)}`,
-      signal,
-    );
-    for (const task of page.data) tasks.set(task.id, task);
-    cursor = page.next_cursor ?? null;
-    if (cursor !== null) {
-      if (cursors.has(cursor)) throw new Error('Repeated task cursor');
-      cursors.add(cursor);
-    }
-  } while (cursor !== null);
-  return [...tasks.values()];
-}
 
 /** `YYYY-MM-DD` d'una data local, sense passar per UTC. */
 function iso(date: Date): string {
@@ -89,7 +81,11 @@ function weekStartOf(date: Date, start: 0 | 1): Date {
 }
 
 export interface CalendarScreenProps {
+  scopeSettings: ScopeSettingsPage['data'];
   activeScopeIds: string[];
+  projectIds: string[];
+  reloadKey: number;
+  onListsChanged: () => void;
   onOpenTask: (id: string) => void;
   /**
    * Obrir el modal per crear-ne una de nova, amb el dia si en toca.
@@ -101,14 +97,28 @@ export interface CalendarScreenProps {
   onNewTask: (dueDate: string | null) => void;
 }
 
-export function CalendarScreen({ activeScopeIds, onOpenTask, onNewTask }: CalendarScreenProps) {
-  const { scopes, projects, people, settings, profile } = useSessionData();
+export function CalendarScreen({
+  scopeSettings,
+  activeScopeIds,
+  projectIds,
+  reloadKey,
+  onListsChanged,
+  onOpenTask,
+  onNewTask,
+}: CalendarScreenProps) {
+  const { scopes, projects, settings, profile } = useSessionData();
+  const { notify } = useToasts();
+  const reportFailure = (error: unknown) => notify(failureText(error), { tone: 'error' });
+  const { visible: projectVisible, defaultFor } = useMemo(
+    () => projectFilter(projects, projectIds),
+    [projects, projectIds],
+  );
   const appearance = useAppearance();
   const timezone = profile.timezone;
   const { updateSettings } = useSession();
   const sync = useBoardSync();
   const mobile = useIsMobile();
-  const [mode, setMode] = useState<Mode>('month');
+
   /**
    * El dia triat viu **també a l'adreça**.
    *
@@ -122,36 +132,43 @@ export function CalendarScreen({ activeScopeIds, onOpenTask, onNewTask }: Calend
    * sortir del calendari.
    */
   const { route, navigate } = useRouter();
+  const view = route.query.get('view');
+  const mode: Mode = view === 'week' || view === 'day' ? view : 'month';
   const fromUrl = route.query.get('date');
   const parsedDay =
     fromUrl !== null && /^\d{4}-\d{2}-\d{2}$/u.test(fromUrl)
       ? new Date(`${fromUrl}T12:00:00`)
       : null;
-  const routeDay =
+  const today = localDateOf(timezone, new Date());
+  const selected =
     parsedDay !== null && !Number.isNaN(parsedDay.getTime()) && iso(parsedDay) === fromUrl
       ? fromUrl!
-      : localDateOf(timezone, new Date());
-  const [selected, setSelectedState] = useState(routeDay);
-  const setSelected = (day: string): void => {
-    setSelectedState(day);
-    const query = new URLSearchParams(window.location.search);
+      : today;
+  const cursor = useMemo(() => new Date(`${selected}T12:00:00`), [selected]);
+  const setSelected = (day: string, nextMode = mode): void => {
+    const query = new URLSearchParams(route.query);
     query.set('date', day);
-    navigate(`${window.location.pathname}?${query.toString()}`, { replace: true });
+    if (nextMode === 'month') query.delete('view');
+    else query.set('view', nextMode);
+    navigate(`/calendar?${query.toString()}`, { replace: true });
   };
-  const [cursor, setCursor] = useState<Date>(() => new Date(`${routeDay}T12:00:00`));
-  // La graella i el rail han d'obrir el mateix dia, també en tornar enrere al navegador.
-  useEffect(() => {
-    setSelectedState(routeDay);
-    setCursor(new Date(`${routeDay}T12:00:00`));
-  }, [routeDay]);
-  /**
-   * Quin esdeveniment s'ha obert.
-   *
-   * **Fins ara no se'n podia obrir cap**: al calendari, el text i el punt de color eren
-   * purament informatius i l'única cosa clicable era el dia. `docs/ESTAT.md` ho marcava
-   * com el que bloquejava els adjunts d'esdeveniments; això n'obre la porta.
-   */
-  const [obert, setObert] = useState<string | null>(null);
+  const shift = (direction: number) => {
+    if (mode !== 'month') {
+      setSelected(iso(addDays(cursor, direction * (mode === 'week' ? 7 : 1))));
+      return;
+    }
+    // El 31 de gener ha de portar al darrer dia de febrer, mai al març.
+    const last = new Date(cursor.getFullYear(), cursor.getMonth() + direction + 1, 0, 12);
+    last.setDate(Math.min(last.getDate(), cursor.getDate()));
+    setSelected(iso(last));
+  };
+  const startAdding = (day: string) => {
+    setSelected(day);
+    requestAnimationFrame(() => {
+      document.querySelector<HTMLInputElement>('[data-testid="quick-add-inbox"] input')?.focus();
+    });
+  };
+  const [opened, setOpened] = useState<string | null>(null);
   const [googleEditor, setGoogleEditor] = useState<'create' | EventOccurrence | null>(null);
   const [googleWriteError, setGoogleWriteError] = useState(false);
 
@@ -199,6 +216,7 @@ export function CalendarScreen({ activeScopeIds, onOpenTask, onNewTask }: Calend
    */
   const inbox = useApi<Inbox>(
     `/api/v1/inbox?date=${selected}&include_overdue=${String(settings.inbox_show_overdue ?? true)}&include_hidden=true${scopeQuery}`,
+    [reloadKey],
   );
 
   /**
@@ -227,11 +245,12 @@ export function CalendarScreen({ activeScopeIds, onOpenTask, onNewTask }: Calend
    */
   const tasques = useApi(
     `/api/v1/tasks?due_from=${from}&due_to=${iso(addDays(new Date(`${to}T12:00:00`), -1))}&status=inbox,todo,doing&limit=200${scopeQuery}`,
-    [],
+    [reloadKey],
     loadTaskPages,
   );
   const ambData = (tasques.data ?? []).filter(
     (task) =>
+      projectVisible(task) &&
       task.due_date != null &&
       task.due_date >= from &&
       task.due_date < to &&
@@ -296,7 +315,7 @@ export function CalendarScreen({ activeScopeIds, onOpenTask, onNewTask }: Calend
       hidden_calendar_ids: hidden.includes(id)
         ? hidden.filter((value) => value !== id)
         : [...hidden, id],
-    });
+    }).catch(reportFailure);
   };
 
   /** El correu de la finestra, ja amb el dia calculat. */
@@ -315,7 +334,7 @@ export function CalendarScreen({ activeScopeIds, onOpenTask, onNewTask }: Calend
    * Un punt de cinc píxels diu que el dia té alguna cosa i no diu quina, que és justament
    * la pregunta que un mes ha de respondre. Amb els títols, la vista serveix d'una ullada.
    */
-  const itemsByDate = useMemo(() => {
+  const agenda = useMemo(() => {
     /** `quan` és l'instant de debò, no el text: ordenar títols posa les 15:00 abans de les 9:00. */
     type Item = {
       id: string;
@@ -324,6 +343,8 @@ export function CalendarScreen({ activeScopeIds, onOpenTask, onNewTask }: Calend
       muted?: boolean;
       scopeName: string | undefined;
       quan: number;
+      time?: string | undefined;
+      icon?: React.ReactNode;
     };
     const map: Record<string, Item[]> = {};
     const posa = (day: string, item: Item): void => {
@@ -336,9 +357,11 @@ export function CalendarScreen({ activeScopeIds, onOpenTask, onNewTask }: Calend
       posa(occurrence.day, {
         quan: occurrence.all_day ? -Infinity : Date.parse(occurrence.starts_at),
         id: `${occurrence.event_id}@${occurrence.starts_at}`,
-        title: occurrence.all_day
-          ? occurrence.summary
-          : `${shortTime(locale, new Date(occurrence.starts_at), timezone)} ${occurrence.summary}`,
+        title: occurrence.summary,
+        time: occurrence.all_day
+          ? undefined
+          : shortTime(locale, new Date(occurrence.starts_at), timezone),
+        icon: <SourceIcon kind={menaDe(occurrence.calendar_id)} />,
         color: colorOf(occurrence.scope_id),
         scopeName: scopeNameOf(occurrence.scope_id),
         muted: !occurrence.in_inbox,
@@ -349,6 +372,7 @@ export function CalendarScreen({ activeScopeIds, onOpenTask, onNewTask }: Calend
         // Un correu no té hora d'inici: va al final del dia, després del que sí que en té.
         quan: Infinity,
         id: `mail:${item.id}`,
+        icon: <SourceIcon kind="mail" />,
         title: `${item.from_name ?? item.from_address ?? ''} — ${item.subject ?? ''}`.trim(),
         color: colorOf(item.scope_id),
         scopeName: scopeNameOf(item.scope_id),
@@ -359,23 +383,16 @@ export function CalendarScreen({ activeScopeIds, onOpenTask, onNewTask }: Calend
     for (const task of ambData) {
       const day = task.due_date;
       if (day === null || day === undefined) continue;
+      // Sense hora va abans de les cites, perquè no quedi amagada sota el +N.
+      const instant =
+        task.due_time && /^\d{2}:\d{2}/u.test(task.due_time)
+          ? new Date(localTimeToInstant(timezone, day, task.due_time.slice(0, 5)))
+          : undefined;
       posa(day, {
-        /**
-         * Una tasca amb hora va al seu lloc entre les cites; una de tot el dia, **al
-         * principi**: és el que has de fer aquell dia, i posar-la al final la deixaria
-         * amagada sota el `+N` justament els dies plens.
-         */
-        quan:
-          task.due_time === null || task.due_time === undefined
-            ? -Infinity
-            : /^\d{2}:\d{2}/u.test(task.due_time)
-              ? Date.parse(localTimeToInstant(timezone, day, task.due_time.slice(0, 5)))
-              : -Infinity,
+        quan: instant?.getTime() ?? -Infinity,
         id: `task:${task.id}`,
-        title:
-          task.due_time === null || task.due_time === undefined
-            ? task.title
-            : `${task.due_time} ${task.title}`,
+        title: task.title,
+        time: instant ? shortTime(locale, instant, timezone) : undefined,
         color: colorOf(task.scope_id),
         scopeName: scopeNameOf(task.scope_id),
       });
@@ -384,7 +401,23 @@ export function CalendarScreen({ activeScopeIds, onOpenTask, onNewTask }: Calend
     // Per hora dins del dia: és l'ordre en què passaran les coses.
     for (const day of Object.keys(map)) map[day]!.sort((a, b) => a.quan - b.quan);
     return map;
-  }, [occurrences, mailByDay, ambData, scopes, locale, timezone, appearance]);
+  }, [occurrences, mailByDay, ambData, scopes, locale, timezone, appearance, calendars.data]);
+
+  // Les tres vistes comparteixen ordre i contingut. El dia té una columna per a l'hora.
+  const dayItems = agenda[selected] ?? [];
+  const itemsByDate = useMemo(
+    () =>
+      Object.fromEntries(
+        Object.entries(agenda).map(([day, items]) => [
+          day,
+          items.map((item) => ({
+            ...item,
+            title: item.time ? `${item.time} ${item.title}` : item.title,
+          })),
+        ]),
+      ),
+    [agenda],
+  );
 
   const scopeNamesByDate = useMemo(() => {
     if (appearance === 'standard') return undefined;
@@ -400,31 +433,16 @@ export function CalendarScreen({ activeScopeIds, onOpenTask, onNewTask }: Calend
     );
   }, [appearance, itemsByDate]);
 
-  const dotsByDate = useMemo<Record<string, string[]>>(() => {
-    const map: Record<string, string[]> = {};
-    const punts: { day: string; scope_id: string }[] = [
-      ...occurrences.map(({ day, scope_id }) => ({ day, scope_id })),
-      // El correu també hi posa punt: si no, un dia amb tres correus i cap cita es veuria
-      // buit al mes, i el calendari deixaria de ser un mapa del que hi ha.
-      ...mailByDay.map(({ item, day }) => ({ day, scope_id: item.scope_id })),
-      // I les tasques amb data: al mòbil el mes són punts, i un dia amb feina no pot
-      // sortir buit només perquè aquell dia no hi hagi cap cita.
-      ...ambData.flatMap((task) =>
-        task.due_date === null || task.due_date === undefined
-          ? []
-          : [{ day: task.due_date, scope_id: task.scope_id }],
+  const dotsByDate = useMemo(
+    () =>
+      Object.fromEntries(
+        Object.entries(agenda).map(([day, items]) => [
+          day,
+          [...new Set(items.map((item) => item.color))].slice(0, 3),
+        ]),
       ),
-    ];
-    for (const occurrence of punts) {
-      const day = occurrence.day;
-      const color = colorOf(occurrence.scope_id);
-      const list = map[day] ?? [];
-      // Fins a 3 punts per dia (docs/02 §5), i sense repetir el color d'un mateix àmbit.
-      if (!list.includes(color) && list.length < 3) list.push(color);
-      map[day] = list;
-    }
-    return map;
-  }, [occurrences, mailByDay, ambData, scopes]);
+    [agenda],
+  );
 
   /**
    * Els noms surten d'`Intl`, no del catàleg.
@@ -436,75 +454,21 @@ export function CalendarScreen({ activeScopeIds, onOpenTask, onNewTask }: Calend
    */
   const weekdays = weekdayNames(locale, start);
 
-  const dayItems = occurrences
-    .filter((occurrence) => occurrence.day === selected)
-    .map((occurrence) => ({
-      // Una ocurrència no té identitat pròpia: la clau és l'esdeveniment més l'instant,
-      // perquè dues ocurrències del mateix mestre comparteixen `event_id` (D8).
-      id: `${occurrence.event_id}@${occurrence.starts_at}`,
-      title: occurrence.summary,
-      color: colorOf(occurrence.scope_id),
-      scopeName: scopeNameOf(occurrence.scope_id),
-      time: occurrence.all_day
-        ? undefined
-        : shortTime(locale, new Date(occurrence.starts_at), timezone),
-      /**
-       * **Un sol significat per a la vora discontínua: "això no és a la teva bústia".**
-       *
-       * El valor ve del servidor (`in_inbox`) i no es recalcula aquí: si es fes, hi
-       * hauria dues implementacions de la mateixa regla i un dia el que es difumina al
-       * calendari i el que falta a la bústia deixarien de ser la mateixa cosa.
-       */
-      muted: !occurrence.in_inbox,
-      /**
-       * La mena surt de la llista de calendaris que aquesta pantalla ja té: no cal
-       * ampliar el contracte de `/events` per a una cosa que el client ja sap.
-       */
-      icon: <SourceIcon kind={menaDe(occurrence.calendar_id)} />,
-    }))
-    .concat(
-      /*
-        **I el correu del dia, amb la mateixa forma que una cita.** Sense hora, perquè un
-        correu és un instant i no una durada: donar-li mitja hora perquè es vegi millor
-        seria inventar-se una dada, que és el mateix criteri que ja segueix l'RSS.
-
-        El `muted` surt del mateix camp que a les cites (`in_inbox`, calculat al servidor):
-        un sol significat per a la vora discontínua, i una sola implementació de la regla.
-      */
-      mailByDay
-        .filter(({ day }) => day === selected)
-        .map(({ item }) => ({
-          id: `mail:${item.id}`,
-          title: `${item.from_name ?? item.from_address ?? ''} — ${item.subject ?? ''}`.trim(),
-          color: colorOf(item.scope_id),
-          scopeName: scopeNameOf(item.scope_id),
-          time: undefined,
-          muted: !item.in_inbox,
-          icon: <SourceIcon kind="mail" />,
-        })),
-    )
-    .concat(
-      /*
-        **I les tasques que vencen aquell dia.** Sense `muted`: una tasca amb data és teva
-        i ja és a la teva llista; el difuminat vol dir «això no és a la teva bústia» i
-        aplicar-l'hi diria una cosa falsa. Sense icona de provinença pel mateix motiu.
-      */
-      ambData
-        .filter((task) => task.due_date === selected)
-        .map((task) => ({
-          id: `task:${task.id}`,
-          title: task.title,
-          color: colorOf(task.scope_id),
-          scopeName: scopeNameOf(task.scope_id),
-          time: task.due_time ?? undefined,
-          muted: false,
-          icon: <SourceIcon kind={null} />,
-        })),
-    );
-
   /** L'ocurrència oberta a la fitxa, per la clau que fa servir la graella. */
   const openItem =
-    obert === null ? undefined : occurrences.find((o) => `${o.event_id}@${o.starts_at}` === obert);
+    opened === null
+      ? undefined
+      : occurrences.find((o) => `${o.event_id}@${o.starts_at}` === opened);
+
+  const openMail = mailByDay.find(({ item }) => `mail:${item.id}` === opened)?.item;
+  const { collapsed, toggleGroup } = useColumnGroups();
+  const { context: contextRapid } = useQuickAddContext(scopeSettings, activeScopeIds);
+  const inboxActions = useInboxActions(timezone, defaultFor, contextRapid, () => {
+    inbox.reload();
+    mail.reload();
+    events.reload();
+    tasques.reload();
+  });
 
   const weekDays = useMemo(() => {
     const first = weekStartOf(new Date(`${selected}T12:00:00`), start);
@@ -526,8 +490,7 @@ export function CalendarScreen({ activeScopeIds, onOpenTask, onNewTask }: Calend
     });
   }, [selected, itemsByDate, scopeNamesByDate, weekdays, start]);
 
-  const position = mobile ? 'below' : (settings.inbox_position ?? 'right');
-  const railFirst = position === 'left';
+  const position = settings.inbox_position ?? 'right';
 
   /**
    * Crear a la bústia **d'un dia concret**.
@@ -543,50 +506,40 @@ export function CalendarScreen({ activeScopeIds, onOpenTask, onNewTask }: Calend
         .post('/api/v1/tasks', {
           id: uuidv7(),
           scope_id: input.scopeId,
-          project_id: input.projectId ?? undefined,
+          project_id: input.projectId ?? defaultFor(input.scopeId),
           title: input.title,
           status: 'inbox',
           position: generatePosition(null, null),
           ...(dueDate === null ? {} : { due_date: dueDate }),
           assignee_ids: input.assigneeIds.length > 0 ? input.assigneeIds : undefined,
           ai_mode: input.aiMode,
+          task_type_id: input.taskTypeId ?? undefined,
         })
         .then(() => {
           inbox.reload();
           events.reload();
           tasques.reload();
         }),
-    [inbox, events, tasques],
-  );
-
-  /**
-   * El context de l'afegida ràpida, **el mateix que al tauler**.
-   *
-   * Els projectes hi han de ser: `#Àmbit/Projecte` és una de les dues formes que el parser
-   * entén, i un context sense projectes faria que al calendari la mateixa sintaxi que
-   * funciona al tauler no encaminés enlloc.
-   */
-  const contextRapid = useMemo<QuickAddContext>(
-    () => ({
-      scopes: scopes
-        .filter((scope) => activeScopeIds.includes(scope.id))
-        .map((scope) => ({
-          id: scope.id,
-          name: scope.name,
-          projects: projects
-            .filter((project) => project.scope_id === scope.id)
-            .map((project) => ({ id: project.id, name: project.name })),
-        })),
-      people,
-      activeScopeIds,
-    }),
-    [scopes, projects, people, activeScopeIds],
+    [inbox, events, tasques, defaultFor],
   );
 
   const rail = (
     <InboxRail
       timezone={timezone}
-      tasks={[...(inbox.data?.dated ?? []), ...(inbox.data?.overdue ?? [])].map((task) => ({
+      tasks={[...(inbox.data?.dated ?? []), ...(inbox.data?.overdue ?? [])]
+        .filter(projectVisible)
+        .map((task) => ({
+          id: task.id,
+          title: task.title,
+          status: task.status,
+          scope_id: task.scope_id,
+          sourceKind: task.source_kind,
+          fromCalendar: task.from_calendar,
+          mcpActivity: task.mcp_activity,
+          progress: task.progress,
+          time: task.due_time ?? undefined,
+        }))}
+      undated={(inbox.data?.undated ?? []).filter(projectVisible).map((task) => ({
         id: task.id,
         title: task.title,
         status: task.status,
@@ -594,16 +547,7 @@ export function CalendarScreen({ activeScopeIds, onOpenTask, onNewTask }: Calend
         sourceKind: task.source_kind,
         fromCalendar: task.from_calendar,
         mcpActivity: task.mcp_activity,
-        time: task.due_time ?? undefined,
-      }))}
-      undated={(inbox.data?.undated ?? []).map((task) => ({
-        id: task.id,
-        title: task.title,
-        status: task.status,
-        scope_id: task.scope_id,
-        sourceKind: task.source_kind,
-        fromCalendar: task.from_calendar,
-        mcpActivity: task.mcp_activity,
+        progress: task.progress,
       }))}
       scopes={scopes
         .filter((scope) => activeScopeIds.includes(scope.id))
@@ -638,90 +582,112 @@ export function CalendarScreen({ activeScopeIds, onOpenTask, onNewTask }: Calend
       onOpen={onOpenTask}
       events={inbox.data?.events}
       mail={inbox.data?.mail}
-      onMailToggle={(item) => {
-        /*
-          El mateix gest que amb una cita: portar-lo a la llista o treure'l. **No l'esborra**
-          —el correu es queda aquí, difuminat— i per això es pot desfer sempre.
-
-          `visible` explícit i no `null`: `null` diria «val el defecte de la carpeta», i com
-          que el defecte del correu és «no visible», tornar-hi no faria res.
-        */
-        void api
-          .post('/api/v1/inbox/mail', { message_id: item.id, visible: !item.in_inbox })
-          .then(() => {
-            inbox.reload();
-            mail.reload();
-          });
+      {...inboxActions.rail}
+      collapsed={Object.fromEntries(
+        activeScopeIds.map((id) => [id, collapsed[`inbox:${id}`] === true]),
+      )}
+      onToggleGroup={(scopeId) => toggleGroup('inbox', scopeId)}
+      onChanged={() => {
+        onListsChanged();
+        inbox.reload();
+        tasques.reload();
       }}
-      onEventToggle={(event) => {
-        // El mateix gest que amb un correu: portar-lo a la llista o treure'l. Explícit i no
-        // `null`, perquè amb una font que per defecte no entra `null` no faria res.
-        void api
-          .post('/api/v1/inbox/events', {
-            calendar_id: event.calendar_id,
-            uid: event.uid,
-            recurrence_id: event.recurrence_id,
-            visible: !event.in_inbox,
-          })
-          .then(() => {
-            inbox.reload();
-            events.reload();
-          });
-      }}
-      onChanged={inbox.reload}
       onMove={(taskId, status) => {
-        void api.post(`/api/v1/tasks/${taskId}/move`, { status }).then(() => {
-          inbox.reload();
-        });
+        void api
+          .post(`/api/v1/tasks/${taskId}/move`, { status })
+          .then(() => {
+            inbox.reload();
+            tasques.reload();
+          })
+          .catch(reportFailure);
       }}
     />
   );
 
+  const fetching = [events, tasques, inbox, mail, calendars];
+  const revalidating = fetching.some((request) => request.revalidating);
   const calendar = (
-    <div style={{ display: 'grid', gap: 14 }}>
-      <div
-        role="tablist"
-        data-testid="calendar-modes"
-        style={{
-          display: 'inline-flex',
-          padding: 3,
-          borderRadius: 100,
-          background: 'var(--ghost-bg)',
-          width: 'fit-content',
-        }}
-      >
-        {(
-          [
-            { key: 'month', label: t('calendar.month') },
-            { key: 'week', label: t('calendar.week') },
-            { key: 'day', label: t('calendar.day') },
-          ] as const
-        ).map((tab) => (
-          <button
-            key={tab.key}
-            type="button"
-            role="tab"
-            aria-selected={mode === tab.key}
-            data-testid={`calendar-mode-${tab.key}`}
-            onClick={() => setMode(tab.key)}
-            style={{
-              padding: '7px 18px',
-              minHeight: mobile ? 44 : undefined,
-              borderRadius: 100,
-              border: 'none',
-              cursor: 'pointer',
-              font: 'inherit',
-              fontSize: 12.5,
-              fontWeight: mode === tab.key ? 700 : 500,
-              background: mode === tab.key ? 'var(--card-bg)' : 'transparent',
-              color: mode === tab.key ? 'var(--ink)' : 'var(--ink-soft)',
-            }}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
+    <div style={{ display: 'grid', gap: 14, minWidth: 0, gridTemplateColumns: 'minmax(0, 1fr)' }}>
+      <div className="calendar-toolbar">
+        <div
+          role="tablist"
+          aria-label={t('nav.calendar')}
+          data-testid="calendar-modes"
+          style={{
+            display: 'inline-flex',
+            padding: 3,
+            borderRadius: 100,
+            background: 'var(--ghost-bg)',
+            width: 'fit-content',
+          }}
+        >
+          {(
+            [
+              { key: 'month', label: t('calendar.month') },
+              { key: 'week', label: t('calendar.week') },
+              { key: 'day', label: t('calendar.day') },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              role="tab"
+              aria-selected={mode === tab.key}
+              data-testid={`calendar-mode-${tab.key}`}
+              onClick={() => setSelected(selected, tab.key)}
+              style={{
+                padding: '7px 18px',
+                minHeight: mobile ? 44 : undefined,
+                borderRadius: 100,
+                border: 'none',
+                cursor: 'pointer',
+                font: 'inherit',
+                fontSize: 12.5,
+                fontWeight: mode === tab.key ? 700 : 500,
+                background: mode === tab.key ? 'var(--card-bg)' : 'transparent',
+                color: mode === tab.key ? 'var(--ink)' : 'var(--ink-soft)',
+              }}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
 
+        {mode === 'week' && (
+          <strong aria-live="polite" className="calendar-week-range">
+            {new Intl.DateTimeFormat(locale, {
+              day: 'numeric',
+              month: 'short',
+              year: 'numeric',
+            }).formatRange(new Date(`${from}T12:00:00`), addDays(new Date(`${to}T12:00:00`), -1))}
+          </strong>
+        )}
+        <div className="calendar-navigation">
+          {mode !== 'month' && (
+            <button
+              type="button"
+              aria-label={t('calendar.previous')}
+              data-testid="calendar-previous"
+              onClick={() => shift(-1)}
+            >
+              ‹
+            </button>
+          )}
+          <button type="button" data-testid="calendar-today" onClick={() => setSelected(today)}>
+            {t('inbox.day.today')}
+          </button>
+          {mode !== 'month' && (
+            <button
+              type="button"
+              aria-label={t('calendar.next')}
+              data-testid="calendar-next"
+              onClick={() => shift(1)}
+            >
+              ›
+            </button>
+          )}
+        </div>
+      </div>
       {googleWritable.length > 0 ? (
         <button
           type="button"
@@ -803,11 +769,17 @@ export function CalendarScreen({ activeScopeIds, onOpenTask, onNewTask }: Calend
         </div>
       )}
 
-      {events.error !== undefined ? <ErrorBanner onRetry={events.reload} /> : null}
+      {fetching.some((request) => request.error) ? (
+        <ErrorBanner
+          onRetry={() => {
+            for (const request of fetching) if (request.error) request.reload();
+          }}
+        />
+      ) : null}
 
       <div
-        aria-busy={events.revalidating}
-        style={{ opacity: events.revalidating ? 'var(--dimmed-opacity, 0.6)' : 1 }}
+        aria-busy={revalidating}
+        style={{ opacity: revalidating ? 'var(--dimmed-opacity, 0.6)' : 1 }}
       >
         {mode === 'month' ? (
           <MonthView
@@ -827,7 +799,7 @@ export function CalendarScreen({ activeScopeIds, onOpenTask, onNewTask }: Calend
               nextLabel: t('calendar.nextMonth'),
             }}
             selectedDate={selected}
-            today={localDateOf(timezone, new Date())}
+            today={today}
             dotsByDate={dotsByDate}
             scopeNamesByDate={scopeNamesByDate}
             /*
@@ -836,15 +808,15 @@ export function CalendarScreen({ activeScopeIds, onOpenTask, onNewTask }: Calend
               Allà la vista de mes és per triar dia, i el detall el dona el rail de sota.
             */
             itemsByDate={mobile ? undefined : itemsByDate}
-            onPrev={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))}
-            onNext={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))}
+            onPrev={() => shift(-1)}
+            onNext={() => shift(1)}
             onSelect={setSelected}
             /*
               El `+` d'una cel·la **selecciona el dia i hi crea**: sense seleccionar-lo, la
               tasca apareixeria a un rail que ensenya un altre dia i semblaria que no s'ha
               creat res.
             */
-            onAddOnDay={(iso) => setSelected(iso)}
+            onAddOnDay={startAdding}
             addLabel={t('calendar.addOnDay')}
           />
         ) : mode === 'week' ? (
@@ -857,10 +829,10 @@ export function CalendarScreen({ activeScopeIds, onOpenTask, onNewTask }: Calend
             compact={mobile}
             days={weekDays}
             selectedDate={selected}
-            today={localDateOf(timezone, new Date())}
+            today={today}
             onSelect={setSelected}
             emptyLabel={t('calendar.empty.week')}
-            onAddOnDay={(iso) => setSelected(iso)}
+            onAddOnDay={startAdding}
             addLabel={t('calendar.addOnDay')}
           />
         ) : (
@@ -872,29 +844,43 @@ export function CalendarScreen({ activeScopeIds, onOpenTask, onNewTask }: Calend
              * expressar ni l'elisió catalana —"1 d'agost" i no "1 de agost"— ni l'ordre
              * anglès. `Intl` la resol i, de propina, hi posa l'apòstrof tipogràfic bo.
              */
-            label={longDay(locale, new Date(`${selected}T12:00:00`))}
+            label={new Intl.DateTimeFormat(locale, {
+              day: 'numeric',
+              month: 'long',
+              year: 'numeric',
+            }).format(cursor)}
             items={dayItems}
             emptyLabel={t('calendar.empty.day')}
-            onSelectItem={setObert}
+            onSelectItem={(id) => {
+              if (id.startsWith('task:')) onOpenTask(id.slice(5));
+              else setOpened(id);
+            }}
             /*
               A la diària el dia ja és el seleccionat: el botó no ha de canviar de dia,
               només portar el focus al camp del rail, que és on s'escriu.
             */
-            onAdd={() => {
-              document
-                .querySelector<HTMLInputElement>('[data-testid="quick-add-inbox"] input')
-                ?.focus();
-            }}
+            onAdd={() => startAdding(selected)}
             addLabel={t('calendar.addOnDay')}
           />
         )}
       </div>
 
-      {openItem === undefined ? null : (
+      {openMail && (
         <EventSheet
-          occurrence={openItem}
+          item={openMail}
           timezone={timezone}
-          onClose={() => setObert(null)}
+          onClose={() => setOpened(null)}
+          onToggleInbox={async () => {
+            await inboxActions.toggleMail(openMail);
+            setOpened(null);
+          }}
+        />
+      )}
+      {openItem === undefined || googleEditor !== null ? null : (
+        <EventSheet
+          item={openItem}
+          timezone={timezone}
+          onClose={() => setOpened(null)}
           onEdit={openItem.google_can_edit ? () => setGoogleEditor(openItem) : undefined}
           onDelete={
             openItem.google_can_edit
@@ -922,30 +908,14 @@ export function CalendarScreen({ activeScopeIds, onOpenTask, onNewTask }: Calend
                         notify_guests: openItem.google_has_guests === true,
                       },
                     })
-                    .then(() => setObert(null))
+                    .then(() => setOpened(null))
                     .catch(() => setGoogleWriteError(true));
                 }
               : undefined
           }
-          onToggleInbox={() => {
-            void api
-              .post('/api/v1/inbox/events', {
-                calendar_id: openItem.calendar_id,
-                uid: openItem.uid,
-                recurrence_id: openItem.recurrence_id,
-                /*
-                  Si hi és, se'n treu; si no hi és, s'hi torna a posar. **Tornar-hi envia
-                  `true` i no `null`**: `null` diria "val el defecte", i si el defecte
-                  d'aquella font és "no", tornar-hi no faria res i el botó semblaria
-                  espatllat.
-                */
-                visible: openItem.in_inbox ? false : true,
-              })
-              .then(() => {
-                setObert(null);
-                events.reload();
-                inbox.reload();
-              });
+          onToggleInbox={async () => {
+            await inboxActions.toggleEvent(openItem);
+            setOpened(null);
           }}
         />
       )}
@@ -958,34 +928,18 @@ export function CalendarScreen({ activeScopeIds, onOpenTask, onNewTask }: Calend
           onClose={() => setGoogleEditor(null)}
           onQueued={() => {
             setGoogleEditor(null);
-            setObert(null);
+            setOpened(null);
           }}
         />
       )}
     </div>
   );
 
-  if (position === 'below') {
-    return (
-      <div data-testid="calendar-screen" style={{ display: 'grid', gap: 20 }}>
-        {calendar}
-        {rail}
-      </div>
-    );
-  }
-
   return (
-    <div
-      data-testid="calendar-screen"
-      style={{
-        display: 'grid',
-        gridTemplateColumns: railFirst ? '340px 1fr' : '1fr 340px',
-        gap: 20,
-        alignItems: 'start',
-      }}
-    >
-      {railFirst ? rail : calendar}
-      {railFirst ? calendar : rail}
+    <div data-testid="calendar-screen" className="calendar-layout" data-rail={position}>
+      {calendar}
+      {rail}
+      {inboxActions.typePicker}
     </div>
   );
 }

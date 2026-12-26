@@ -42,6 +42,12 @@ interface PomodoroBoardProjection {
   received?: Task | undefined;
 }
 
+interface LocalPomodoro {
+  userId: string;
+  confirmed: CachedPomodoro | undefined;
+  pending: OutboxRow[];
+}
+
 const emptyProjection: PomodoroBoardProjection = { moves: [] };
 const BoardProjection = createContext(emptyProjection);
 
@@ -118,25 +124,33 @@ export function PomodoroProvider({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [time, setTime] = useState(Date.now);
   const sound = useMemo(createPomodoroSound, []);
-  const [stored, setStored] = useState<CachedPomodoro>();
+  const [stored, setStored] = useState<LocalPomodoro>();
   const { data, error, reload } = useBoardQuery<CachedPomodoro>(POMODORO_PATH);
   useEffect(() => {
-    const subscription = liveQuery(() => readSnapshot<CachedPomodoro>(db, POMODORO_PATH)).subscribe(
-      {
-        next: setStored,
-        error: () => undefined,
-      },
-    );
+    // El rebut i la retirada de la cua es desen junts. Llegits per separat,
+    // el temporitzador es pot desactivar un instant i perdre el camp en edició.
+    const subscription = liveQuery(() =>
+      db.transaction('r', db.meta, db.outbox, async () => ({
+        userId: profile.id,
+        confirmed: await readSnapshot<CachedPomodoro>(db, POMODORO_PATH),
+        pending: await db.outbox
+          .where('[entity_type+entity_id]')
+          .equals(['pomodoro', profile.id])
+          .toArray(),
+      })),
+    ).subscribe({ next: setStored, error: () => setStored(undefined) });
     return () => subscription.unsubscribe();
-  }, [db]);
-  const confirmed = stored ?? data;
+  }, [db, profile.id]);
+  const local = stored?.userId === profile.id ? stored : undefined;
+  const confirmed = local?.confirmed ?? data;
+  const operations = local?.pending ?? pending;
   const offset =
     confirmed?.observed_at_ms === undefined
       ? 0
       : confirmed.server_time_ms - confirmed.observed_at_ms;
   const { snapshot, moves } = useMemo(
-    () => projectPending(confirmed ?? initial, pending),
-    [confirmed, pending],
+    () => projectPending(confirmed ?? initial, operations),
+    [confirmed, operations],
   );
   const { settings, queue } = snapshot;
   const timer = projectPomodoroTimer(snapshot.timer, time + offset);
@@ -228,7 +242,7 @@ export function PomodoroProvider({ children }: { children: ReactNode }) {
     [boardTasks],
   );
   const task = tasks.find(({ id }) => id === timer?.task_id);
-  const issue = pending.find(
+  const issue = operations.find(
     (row) =>
       row.entity_type === 'pomodoro' && (row.status === 'conflict' || row.status === 'failed'),
   )?.status;

@@ -9,6 +9,7 @@
  * crear-la sense dia i arrossegar-la, o obrir el formulari sencer per un títol.
  */
 
+import { revealDay } from './calendar-day.js';
 import { expect, test } from '@playwright/test';
 import { enterAsNew, token } from './entrar.js';
 
@@ -40,7 +41,7 @@ test('passar per sobre d’un dia el contorna i hi ofereix un +', async ({ page 
   await enterAsNew(page, MEU);
   await page.goto('/calendar');
 
-  const dia = page.locator(`[data-testid="day-${iso(1)}"]`);
+  const dia = await revealDay(page, iso(1));
   await expect(dia).toBeVisible({ timeout: 10_000 });
 
   // Sense ratolí a sobre no hi ha ni contorn ni botó: és un estat de passada.
@@ -59,7 +60,7 @@ test('i el + situa el rail en aquell dia', async ({ page }) => {
   await enterAsNew(page, MEU);
   await page.goto('/calendar');
 
-  const dema = page.locator(`[data-testid="day-${iso(1)}"]`);
+  const dema = await revealDay(page, iso(1));
   await expect(dema).toBeVisible({ timeout: 10_000 });
   await dema.hover();
   await dema.locator('[data-testid="day-add"]').click();

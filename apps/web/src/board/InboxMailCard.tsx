@@ -55,7 +55,7 @@ export function InboxMailCard({ mail, color, onToTask, onToggleInbox }: InboxMai
         background: 'var(--tag-bg)',
         border: '1px solid var(--card-border)',
         // El regle: sòlid, del color de l'àmbit si n'hi ha.
-        borderLeft: `3px solid ${color === undefined ? 'var(--card-border)' : `var(${color})`}`,
+        borderLeft: `3px solid ${color ?? 'var(--card-border)'}`,
         /*
           **El que no és a la teva bústia es dibuixa amb la vora discontínua**, exactament
           com una cita que no hi és: un sol significat per a un sol senyal. I la diferència
@@ -65,6 +65,7 @@ export function InboxMailCard({ mail, color, onToTask, onToggleInbox }: InboxMai
         borderStyle: mail.in_inbox ? 'solid' : 'dashed',
         borderRadius: 12,
         padding: '9px 11px',
+        overflowWrap: 'anywhere',
         display: 'flex',
         flexDirection: 'column',
         gap: 4,
@@ -72,7 +73,7 @@ export function InboxMailCard({ mail, color, onToTask, onToggleInbox }: InboxMai
     >
       {/* Primera línia: **el remitent**. És el que et fa decidir. */}
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
-        <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--ink-soft)', flexShrink: 0 }}>
+        <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--ink-soft)', maxWidth: '46%' }}>
           {qui}
         </span>
         <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink)', minWidth: 0 }}>
@@ -96,13 +97,19 @@ export function InboxMailCard({ mail, color, onToTask, onToggleInbox }: InboxMai
         >
           {mail.account_name ?? mail.folder ?? ''}
         </span>
-        {onToTask === undefined ? null : (
+        {onToTask === undefined || !mail.in_inbox ? null : (
           <button
             type="button"
             className="plou-btn plou-btn-ghost"
             data-testid={`inbox-mail-totask-${mail.id}`}
             onClick={onToTask}
-            style={{ fontSize: 10.5, padding: '3px 9px' }}
+            style={{
+              fontSize: 11.5,
+              padding: '4px 8px',
+              minHeight: 28,
+              maxWidth: '56%',
+              whiteSpace: 'normal',
+            }}
           >
             {t('inbox.event.toTask')}
           </button>

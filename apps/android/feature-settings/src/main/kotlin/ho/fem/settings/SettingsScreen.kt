@@ -111,6 +111,9 @@ data class SettingsLabels(
     val currentPassword: String,
     val newPassword: String,
     val passwordChanged: String,
+    val passwordTooShort: String,
+    val wrongPassword: String,
+    val profileSaved: String,
     val navSave: String,
     // Àmbits
     val scopeType: String,
@@ -156,6 +159,12 @@ data class SettingsLabels(
     val tokensCopy: String,
     // Gestió de l'àmbit: projectes, etiquetes, tipologies i dedicació
     val scopeSection: String,
+    val hideScope: String,
+    val errorGeneric: String,
+    val clientName: String,
+    val clientDelete: String,
+    val projectDeleteConfirm: String,
+    val clientDeleteConfirm: String,
     val entityProjects: String,
     val entityLabels: String,
     val entityTypes: String,
@@ -262,10 +271,6 @@ data class SettingsLabels(
     /** El botó de crear (agent, àmbit, token...): "Crea". */
     val create: String,
     // Compartits (la pestanya: enllaços, accessos i revocar)
-    val shareAccesses: String,
-    val shareLastAccess: String,
-    val shareRevoke: String,
-    val shareRevoked: String,
     val pomodoro: String = "",
     val calendarSuggestions: String = "",
     val calendarSuggestionsHint: String = "",
@@ -298,7 +303,6 @@ data class SettingsEmptyStates(
     val mail: String,
     val mcp: String,
     val ai: String,
-    val shares: String,
     val profile: String,
     val admin: String,
 )
@@ -354,11 +358,11 @@ fun SettingsScreen(
     onInboxShowOverdue: (Boolean) -> Unit,
     onBack: () -> Unit,
     onLogout: () -> Unit,
-    onSetName: (String) -> Unit = {},
-    onSetGravatar: (Boolean) -> Unit = {},
-    onChangePassword: (String, String, (String) -> Unit, () -> Unit) -> Unit = { _, _, _, _ -> },
-    onCreateProject: (String, String) -> Unit = { _, _ -> },
-    onDeleteProject: (String) -> Unit = {},
+    onSetName: suspend (String) -> Unit = {},
+    onSetGravatar: suspend (Boolean) -> Unit = {},
+    onChangePassword: suspend (String, String) -> Boolean = { _, _ -> false },
+    onCreateProject: suspend (String, String) -> Unit = { _, _ -> },
+    onDeleteProject: suspend (String) -> Unit = {},
     onCreateLabel: (String, String) -> Unit = { _, _ -> },
     onDeleteLabel: (String) -> Unit = {},
     onCreateTaskType: (String, String) -> Unit = { _, _ -> },
@@ -396,10 +400,7 @@ fun SettingsScreen(
     onRevokeAgentCredential: (String) -> Unit = {},
     onDeleteAgent: (ho.fem.model.AgentDetail) -> Unit = {},
     onAgentSkill: () -> Unit = {},
-    // Compartits (la pestanya)
-    shares: List<ho.fem.model.ShareSummary> = emptyList(),
-    shareAccesses: Map<String, List<ho.fem.model.ShareAccess>> = emptyMap(),
-    onRevokeShare: (String) -> Unit = {},
+    sharesContent: @Composable () -> Unit = {},
     // Admin (només rol admin)
     isAdmin: Boolean = false,
     googleAdminContent: @Composable () -> Unit = {},
@@ -458,7 +459,10 @@ fun SettingsScreen(
             "shares" to labels.tabs.shares,
             "profile" to labels.tabs.profile,
             "admin" to labels.tabs.admin,
-        ).filter { (_, label) -> label.isNotEmpty() }
+        ).filter { (key, label) -> label.isNotEmpty() && (key != "admin" || isAdmin) }
+        LaunchedEffect(isAdmin) {
+            if (!isAdmin && selectedTab == "admin") selectedTab = "general"
+        }
 
         Row(
             modifier = Modifier
@@ -468,6 +472,10 @@ fun SettingsScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             tabs.forEach { (key, label) ->
+                val tab = remember(key) { BringIntoViewRequester() }
+                LaunchedEffect(key, selectedTab) {
+                    if (key == selectedTab) tab.bringIntoView()
+                }
                 Text(
                     text = label,
                     color = if (selectedTab == key) Femho.onBrand else Femho.colors.inkSoft,
@@ -476,6 +484,7 @@ fun SettingsScreen(
                     modifier = Modifier
                         .clip(RoundedCornerShape(FemhoShape.pill))
                         .background(if (selectedTab == key) Femho.colors.plouBlue else Femho.colors.ghostBg)
+                        .bringIntoViewRequester(tab)
                         .clickable { selectedTab = key }
                         .heightIn(min = FemhoSize.touch)
                         .padding(horizontal = 16.dp, vertical = 12.dp)
@@ -484,10 +493,12 @@ fun SettingsScreen(
             }
         }
 
+        // Cada pestanya comença al principi, encara que l'anterior s'hagi desplaçat fins al final.
+        val scroll = androidx.compose.runtime.key(selectedTab) { rememberScrollState() }
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scroll)
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(FemhoSize.columnGap),
         ) {
@@ -596,12 +607,7 @@ fun SettingsScreen(
                     onAgentSkill = onAgentSkill,
                     onCopyToClipboard = onCopyToClipboard,
                 )
-                "shares" -> SharesTab(
-                    labels = labels,
-                    shares = shares,
-                    shareAccesses = shareAccesses,
-                    onRevokeShare = onRevokeShare,
-                )
+                "shares" -> sharesContent()
                 "profile" -> ProfileTab(
                     labels = labels,
                     name = profileName,
@@ -612,9 +618,8 @@ fun SettingsScreen(
                     onSetGravatar = onSetGravatar,
                     onChangePassword = onChangePassword,
                 )
-                "admin" -> AdminTab(
+                "admin" -> if (isAdmin) AdminTab(
                     labels = labels,
-                    isAdmin = isAdmin,
                     googleAdminContent = googleAdminContent,
                     users = adminUsers,
                     inviteUrl = adminInviteUrl,
@@ -931,16 +936,17 @@ private fun ScopeColorChoices(
  * L'estat es mostra amb el color de l'accent (encès) o inkSoft (apagat).
  */
 @Composable
-private fun Toggle(
+internal fun Toggle(
     label: String,
     checked: Boolean,
     onChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
+            .toggleable(value = checked, role = Role.Switch, enabled = enabled, onValueChange = onChange)
             .heightIn(min = FemhoSize.touch)
             .padding(vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -965,247 +971,6 @@ private fun Toggle(
                     .size(16.dp)
                     .align(if (checked) Alignment.CenterEnd else Alignment.CenterStart)
                     .background(Femho.onBrand, RoundedCornerShape(8.dp)),
-            )
-        }
-    }
-}
-
-/**
- * La pestanya Perfil d'Ajustos.
- *
- * Segueix el mateix disseny que la web (SettingsScreen.tsx:2236-2371):
- * - Nom (editable, desa en perdre el focus → PATCH /auth/me)
- * - Correu (només lectura)
- * - Zona horària (només lectura)
- * - Gravatar (commutador → PATCH /auth/settings)
- * - Canviar contrasenya (dos camps + botó → POST /auth/password)
- */
-@Composable
-private fun ProfileTab(
-    labels: SettingsLabels,
-    name: String,
-    email: String,
-    timezone: String,
-    gravatarEnabled: Boolean,
-    onSetName: (String) -> Unit,
-    onSetGravatar: (Boolean) -> Unit,
-    onChangePassword: (String, String, (String) -> Unit, () -> Unit) -> Unit,
-) {
-    var nameDraft by mutableStateOf(name)
-    var currentPassword by remember { mutableStateOf("") }
-    var newPassword by remember { mutableStateOf("") }
-    var passwordError by remember { mutableStateOf<String?>(null) }
-    var passwordSuccess by remember { mutableStateOf(false) }
-
-    // El grup del nom
-    Group(labels.tabs.profile) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            // Nom editable
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = labels.profileName,
-                    color = Femho.colors.inkSoft,
-                    fontSize = FemhoText.meta,
-                )
-                androidx.compose.foundation.text.BasicTextField(
-                    value = nameDraft,
-                    onValueChange = { nameDraft = it },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(FemhoShape.pill))
-                        .background(Femho.colors.ghostBg)
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    decorationBox = { innerTextField ->
-                        Box(modifier = Modifier.padding(vertical = 4.dp)) {
-                            if (nameDraft.isEmpty()) {
-                                Text(
-                                    text = "El teu nom",
-                                    color = Femho.colors.inkFaint,
-                                    fontSize = FemhoText.body,
-                                )
-                            } else {
-                                Text(
-                                    text = nameDraft,
-                                    color = Femho.colors.ink,
-                                    fontSize = FemhoText.body,
-                                )
-                            }
-                            innerTextField()
-                        }
-                    },
-                )
-            }
-
-            // Correu només lectura
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = labels.profileEmail,
-                    color = Femho.colors.inkSoft,
-                    fontSize = FemhoText.meta,
-                )
-                Text(
-                    text = email.ifEmpty { "—" },
-                    color = Femho.colors.ink,
-                    fontSize = FemhoText.body,
-                )
-            }
-
-            // Zona horària només lectura
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = labels.timezone,
-                    color = Femho.colors.inkSoft,
-                    fontSize = FemhoText.meta,
-                )
-                Text(
-                    text = timezone.ifEmpty { "—" },
-                    color = Femho.colors.ink,
-                    fontSize = FemhoText.body,
-                )
-            }
-        }
-    }
-
-    // Gravatar
-    Group("Gravatar") {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Toggle(
-                label = labels.gravatar,
-                checked = gravatarEnabled,
-                onChange = onSetGravatar,
-            )
-            Text(
-                text = labels.gravatarHelp,
-                color = Femho.colors.inkFaint,
-                fontSize = FemhoText.meta,
-            )
-        }
-    }
-
-    // Canviar contrasenya
-    Group(labels.changePassword) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            // Contrasenya actual
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = labels.currentPassword,
-                    color = Femho.colors.inkSoft,
-                    fontSize = FemhoText.meta,
-                )
-                androidx.compose.foundation.text.BasicTextField(
-                    value = currentPassword,
-                    onValueChange = {
-                        currentPassword = it
-                        passwordError = null
-                        passwordSuccess = false
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(FemhoShape.pill))
-                        .background(Femho.colors.ghostBg)
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    decorationBox = { innerTextField ->
-                        Box(modifier = Modifier.padding(vertical = 4.dp)) {
-                            if (currentPassword.isEmpty()) {
-                                Text(
-                                    text = labels.currentPassword,
-                                    color = Femho.colors.inkFaint,
-                                    fontSize = FemhoText.body,
-                                )
-                            } else {
-                                Text(
-                                    text = currentPassword,
-                                    color = Femho.colors.ink,
-                                    fontSize = FemhoText.body,
-                                )
-                            }
-                            innerTextField()
-                        }
-                    },
-                )
-            }
-
-            // Contrasenya nova
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = labels.newPassword,
-                    color = Femho.colors.inkSoft,
-                    fontSize = FemhoText.meta,
-                )
-                androidx.compose.foundation.text.BasicTextField(
-                    value = newPassword,
-                    onValueChange = {
-                        newPassword = it
-                        passwordError = null
-                        passwordSuccess = false
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(FemhoShape.pill))
-                        .background(Femho.colors.ghostBg)
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    decorationBox = { innerTextField ->
-                        Box(modifier = Modifier.padding(vertical = 4.dp)) {
-                            if (newPassword.isEmpty()) {
-                                Text(
-                                    text = labels.newPassword,
-                                    color = Femho.colors.inkFaint,
-                                    fontSize = FemhoText.body,
-                                )
-                            } else {
-                                Text(
-                                    text = newPassword,
-                                    color = Femho.colors.ink,
-                                    fontSize = FemhoText.body,
-                                )
-                            }
-                            innerTextField()
-                        }
-                    },
-                )
-            }
-
-            // Error o èxit
-            passwordError?.let { error ->
-                Text(
-                    text = error,
-                    color = Femho.colors.dangerText,
-                    fontSize = FemhoText.meta,
-                )
-            }
-            if (passwordSuccess) {
-                Text(
-                    text = labels.passwordChanged,
-                    color = Femho.colors.inkSoft,
-                    fontSize = FemhoText.meta,
-                )
-            }
-
-            // Botó de canviar
-            Text(
-                text = labels.navSave,
-                color = if (newPassword.length < 10) Femho.colors.inkFaint else Femho.onBrand,
-                fontSize = FemhoText.body,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier
-                    .clickable(enabled = newPassword.length >= 10) {
-                        if (newPassword.length < 10) return@clickable
-                        onChangePassword(
-                            currentPassword,
-                            newPassword,
-                            { error ->
-                                passwordError = error
-                                passwordSuccess = false
-                            },
-                            {
-                                passwordSuccess = true
-                                currentPassword = ""
-                                newPassword = ""
-                            },
-                        )
-                    }
-                    .heightIn(min = FemhoSize.touch)
-                    .padding(vertical = 12.dp),
             )
         }
     }
@@ -1415,26 +1180,11 @@ private fun CalendarsTab(
                                 }
                             },
                         )
-                        androidx.compose.foundation.text.BasicTextField(
+                        PasswordField(
                             value = newSourcePassword,
                             onValueChange = { newSourcePassword = it },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(FemhoShape.pill))
-                                .background(Femho.colors.ghostBg)
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            decorationBox = { innerTextField ->
-                                Box(modifier = Modifier.padding(vertical = 2.dp)) {
-                                    if (newSourcePassword.isEmpty()) {
-                                        Text(
-                                            text = labels.sourcesPassword,
-                                            color = Femho.colors.inkFaint,
-                                            fontSize = FemhoText.body,
-                                        )
-                                    }
-                                    innerTextField()
-                                }
-                            },
+                            label = labels.sourcesPassword,
+                            tag = "source-password",
                         )
                     }
                     Text(
@@ -1452,7 +1202,7 @@ private fun CalendarsTab(
                                         kind,
                                         newSourceUrl.trim(),
                                         if (kind == "caldav" && newSourceUsername.isNotBlank()) newSourceUsername.trim() else null,
-                                        if (kind == "caldav" && newSourcePassword.isNotBlank()) newSourcePassword.trim() else null,
+                                        if (kind == "caldav" && newSourcePassword.isNotBlank()) newSourcePassword else null,
                                         null,
                                     )
                                     newSourceName = ""
@@ -1688,22 +1438,11 @@ private fun MailTab(
                     }
                 },
             )
-            androidx.compose.foundation.text.BasicTextField(
+            PasswordField(
                 value = newPassword,
                 onValueChange = { newPassword = it },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(FemhoShape.pill))
-                    .background(Femho.colors.ghostBg)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                decorationBox = { innerTextField ->
-                    Box(modifier = Modifier.padding(vertical = 2.dp)) {
-                        if (newPassword.isEmpty()) {
-                            Text(text = labels.mailPassword, color = Femho.colors.inkFaint, fontSize = FemhoText.body)
-                        }
-                        innerTextField()
-                    }
-                },
+                label = labels.mailPassword,
+                tag = "mail-password",
             )
             Text(
                 text = labels.mailSecurity,
@@ -1727,7 +1466,7 @@ private fun MailTab(
                 modifier = Modifier
                     .clickable {
                         if (newName.isNotBlank() && newHost.isNotBlank() && newUsername.isNotBlank()) {
-                            onCreateMailAccount(newName.trim(), newHost.trim(), newUsername.trim(), newPassword.trim(), newSecurity)
+                            onCreateMailAccount(newName.trim(), newHost.trim(), newUsername.trim(), newPassword, newSecurity)
                             newName = ""
                             newHost = ""
                             newUsername = ""
@@ -1924,8 +1663,8 @@ private fun ScopesTab(
     onCreateScope: (String, String, String) -> Unit,
     onUpdateScope: (String, String, String, String) -> Unit,
     onDeleteScope: (String) -> Unit,
-    onCreateProject: (String, String) -> Unit,
-    onDeleteProject: (String) -> Unit,
+    onCreateProject: suspend (String, String) -> Unit,
+    onDeleteProject: suspend (String) -> Unit,
     onCreateLabel: (String, String) -> Unit,
     onDeleteLabel: (String) -> Unit,
     onCreateTaskType: (String, String) -> Unit,
@@ -1955,7 +1694,7 @@ private fun ScopesTab(
     var editingKind by remember { mutableStateOf("individual") }
 
     // Àmbits expandits per veure membres i convits
-    var expandedScopeId by remember { mutableStateOf<String?>(null) }
+    var expandedScopeId by rememberSaveable { mutableStateOf<String?>(null) }
 
     // Convit fresc (es mostra un sol cop)
     var freshInviteUrl by remember { mutableStateOf<String?>(null) }
@@ -2145,11 +1884,12 @@ private fun ScopesTab(
 
                     // Gestió de l'àmbit: projectes, etiquetes, tipologies, dedicació i membres
                     Text(
-                        text = if (isExpanded) "Amagar gestió" else labels.scopeSection,
+                        text = if (isExpanded) labels.hideScope else labels.scopeSection,
                         color = Femho.colors.inkSoft,
                         fontSize = FemhoText.body,
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier
+                            .testTag("manage-scope-${scope.id}")
                             .clickable {
                                 expandedScopeId = if (isExpanded) null else scope.id
                             }
@@ -2162,74 +1902,15 @@ private fun ScopesTab(
                         val scopeLabels = labelsList.filter { it.scopeId == scope.id }
                         val scopeTypes = taskTypes.filter { it.scopeId == scope.id }
                         val settings = scopeSettings[scope.id]
-                        val noun = if (settings?.projectNoun == "client") labels.nounClient else labels.nounProject
 
-                        // Projectes
-                        Group(noun) {
-                            scopeProjects.forEach { project ->
-                                Row(
-                                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Text(
-                                        text = project.name,
-                                        color = Femho.colors.ink,
-                                        fontSize = FemhoText.body,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    Text(
-                                        text = labels.projectDelete,
-                                        color = Femho.colors.dangerText,
-                                        fontSize = FemhoText.meta,
-                                        modifier = Modifier
-                                            .clickable { onDeleteProject(project.id) }
-                                            .heightIn(min = FemhoSize.touch)
-                                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                                    )
-                                }
-                            }
-                            var newProjectName by remember(scope.id) { mutableStateOf("") }
-                            Row(
-                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                androidx.compose.foundation.text.BasicTextField(
-                                    value = newProjectName,
-                                    onValueChange = { newProjectName = it },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(FemhoShape.pill))
-                                        .background(Femho.colors.ghostBg)
-                                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                                    decorationBox = { innerTextField ->
-                                        Box(modifier = Modifier.padding(vertical = 2.dp)) {
-                                            if (newProjectName.isEmpty()) {
-                                                Text(
-                                                    text = labels.projectName,
-                                                    color = Femho.colors.inkFaint,
-                                                    fontSize = FemhoText.body,
-                                                )
-                                            }
-                                            innerTextField()
-                                        }
-                                    },
-                                )
-                                Text(
-                                    text = "+",
-                                    color = Femho.colors.ink,
-                                    fontSize = FemhoText.body,
-                                    modifier = Modifier
-                                        .clickable {
-                                            if (newProjectName.isNotBlank()) {
-                                                onCreateProject(scope.id, newProjectName.trim())
-                                                newProjectName = ""
-                                            }
-                                        }
-                                        .heightIn(min = FemhoSize.touch)
-                                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                                )
-                            }
-                        }
+                        ScopeProjects(
+                            scopeId = scope.id,
+                            projects = scopeProjects,
+                            clients = settings?.projectNoun == "client",
+                            labels = labels,
+                            onCreate = onCreateProject,
+                            onDelete = onDeleteProject,
+                        )
 
                         // Etiquetes
                         Group(labels.entityLabels) {
@@ -2908,83 +2589,6 @@ private fun AgentRow(
     }
 }
 
-/** La pestanya Compartits: enllaços, accessos i revocar. */
-@Composable
-private fun SharesTab(
-    labels: SettingsLabels,
-    shares: List<ho.fem.model.ShareSummary>,
-    shareAccesses: Map<String, List<ho.fem.model.ShareAccess>>,
-    onRevokeShare: (String) -> Unit,
-) {
-    if (shares.isEmpty()) {
-        EmptyState(labels.emptyStates.shares)
-        return
-    }
-
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        shares.forEach { share ->
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(FemhoShape.card))
-                    .background(Femho.colors.cardBg)
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = share.permission.name.lowercase(),
-                        color = Femho.colors.ink,
-                        fontSize = FemhoText.body,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (share.revokedAt != null) {
-                        Text(
-                            text = labels.shareRevoked,
-                            color = Femho.colors.inkFaint,
-                            fontSize = FemhoText.body,
-                        )
-                    } else {
-                        Text(
-                            text = labels.shareRevoke,
-                            color = Femho.colors.dangerText,
-                            fontSize = FemhoText.body,
-                            modifier = Modifier
-                                .clickable { onRevokeShare(share.id) }
-                                .heightIn(min = FemhoSize.touch)
-                                .padding(vertical = 8.dp)
-                                .testTag("share-revoke-${share.id}"),
-                        )
-                    }
-                }
-                // Els accessos: pseudònim sempre (no hi ha cap columna d'IP enlloc, D10).
-                shareAccesses[share.id].orEmpty().forEach { access ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(
-                            text = access.label.orEmpty(),
-                            color = Femho.colors.inkFaint,
-                            fontSize = FemhoText.meta,
-                        )
-                        Text(
-                            text = access.lastSeen.orEmpty().take(10),
-                            color = Femho.colors.inkFaint,
-                            fontSize = FemhoText.meta,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
 /** Estat buit amb frase sencera del catàleg —mai un guió (docs/00, docs/02 §12). */
 @Composable
 private fun EmptyState(text: String) {
@@ -3005,7 +2609,6 @@ private fun EmptyState(text: String) {
 @Composable
 private fun AdminTab(
     labels: SettingsLabels,
-    isAdmin: Boolean,
     googleAdminContent: @Composable () -> Unit,
     users: List<ho.fem.model.AdminUser>,
     inviteUrl: String?,
@@ -3026,11 +2629,6 @@ private fun AdminTab(
     androidx.compose.runtime.LaunchedEffect(Unit) { onLoad() }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (!isAdmin) {
-            EmptyState(labels.emptyStates.admin)
-            return@Column
-        }
-
         Text(
             text = labels.users,
             color = Femho.colors.ink,
@@ -3129,7 +2727,7 @@ private fun AdminTab(
                 androidx.compose.material3.TextButton(
                     onClick = { onDelete(user.id) },
                     enabled = user.role != "admin",
-                    modifier = Modifier.testTag("admin-delete-${'$'}{user.id}"),
+                    modifier = Modifier.testTag("admin-delete-${user.id}"),
                 ) {
                     Text(labels.delete)
                 }

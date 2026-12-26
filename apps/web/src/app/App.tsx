@@ -11,13 +11,14 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { t } from '@fem-ho/contracts';
 import { validate as isUuid } from 'uuid';
 import { match, useRouter } from './router.js';
-import { useSession, useSessionData } from './session.js';
+import { SessionProvider, useSession, useSessionData } from './session.js';
 import { needsScopeModeWizard, resolveScopeMode } from './scope-mode.js';
+import { ShortcutHelp } from './ShortcutHelp.js';
 import { installShortcuts } from './shortcuts.js';
 import { reduceMotion } from './theme.js';
 import { ToastProvider, useToasts } from './toasts.js';
 import { TopBar } from './TopBar.js';
-import type { Agent, Checklist } from './types.js';
+import type { Agent, Checklist, ScopeSettingsPage } from './types.js';
 import { useApi } from './useApi.js';
 import { TaskAiProvider } from './task-ai.js';
 import { BoardScreen } from '../screens/BoardScreen.js';
@@ -34,7 +35,7 @@ import { SearchScreen } from '../screens/SearchScreen.js';
 import { WelcomeScreen } from '../screens/WelcomeScreen.js';
 import type { TaskModalProps } from '../screens/TaskModal.js';
 import { ShareTaskDialog } from '../screens/ShareTaskDialog.js';
-import { BoardSyncProvider } from '../sync/board-sync.js';
+import { BoardSyncProvider, useBoardQuery } from '../sync/board-sync.js';
 import { PomodoroPanel } from '../pomodoro/PomodoroPanel.js';
 import { PomodoroProvider } from '../pomodoro/PomodoroProvider.js';
 
@@ -49,6 +50,11 @@ const ReportsScreen = lazy(() =>
 const SettingsScreen = lazy(() =>
   import('../screens/SettingsScreen.js').then(({ SettingsScreen }) => ({
     default: SettingsScreen,
+  })),
+);
+const NewChecklistDialog = lazy(() =>
+  import('../screens/NewChecklistDialog.js').then(({ NewChecklistDialog }) => ({
+    default: NewChecklistDialog,
   })),
 );
 const TaskModal = lazy(() =>
@@ -72,9 +78,16 @@ function LoadingScreen() {
 }
 
 export function App() {
+  // Un convidat pot tenir el seu propi compte obert en una altra pestanya.
+  // El repte de contrasenya de l'enllaç no ha de tocar aquella sessió.
+  const { route } = useRouter();
+  const share = match('/s/:token', route.path);
+  if (share !== null) return <PublicShareScreen key={share.token} token={share.token!} />;
   return (
     <Suspense fallback={<LoadingScreen />}>
-      <AppRoute />
+      <SessionProvider>
+        <AppRoute />
+      </SessionProvider>
     </Suspense>
   );
 }
@@ -92,9 +105,6 @@ function AppRoute() {
    * navegació; les proves hi van per URL directa.
    */
   if (route.path.startsWith('/proof/')) return <ProofRoute path={route.path} />;
-
-  const share = match('/s/:token', route.path);
-  if (share !== null) return <PublicShareScreen token={share.token!} />;
 
   const invite = match('/invite/:token', route.path);
   if (invite !== null) return <InviteScreen token={invite.token!} />;
@@ -201,6 +211,7 @@ function AppShell() {
   const displayedTask = linkedTask ?? openTask;
   /** Una tasca nova des de l'edició completa: quina columna, i si és per a la IA. */
   const [newTask, setNewTask] = useState<NonNullable<TaskModalProps['create']> | null>(null);
+  const [newChecklist, setNewChecklist] = useState(false);
   const [aiBoard, setAiBoard] = useState(false);
   const [flip, setFlip] = useState<{ transform: string; transition: string } | undefined>(
     undefined,
@@ -210,7 +221,7 @@ function AppShell() {
   const [reloadKey, setReloadKey] = useState(0);
   const boardRef = useRef<HTMLDivElement | null>(null);
 
-  const pinned = useApi<Checklist[]>('/api/v1/pinned-checklists');
+  const pinned = useApi<Checklist[]>('/api/v1/pinned-checklists', [reloadKey]);
   /**
    * Hi ha IA si hi ha algun agent actiu.
    *
@@ -238,9 +249,9 @@ function AppShell() {
    * allà, i sense això el Registre no apareixia ni desapareixia del menú fins a un
    * refresc complert de la pàgina.
    */
-  const timeTracking = useApi<{ data: { scope_id: string; time_tracking: boolean }[] }>(
+  const timeTracking = useBoardQuery<ScopeSettingsPage>(
     '/api/v1/scopes/settings',
-    [route.path === '/settings'],
+    Number(route.path === '/settings'),
   );
   const ambRegistre = (timeTracking.data?.data ?? [])
     .filter((row) => row.time_tracking)
@@ -302,17 +313,43 @@ function AppShell() {
     [navigate],
   );
 
+  // La mateixa tria ha de sobreviure als canvis de vista amb botó, drecera o paleta.
+  // Els cursors i la data, en canvi, només tenen sentit dins la seva pantalla.
+  const filteredPath = (path: string): string => {
+    const query = new URLSearchParams();
+    if (fromQuery) query.set('scopes', activeScopeIds.join(','));
+    if (projectIds.length) query.set('projects', projectIds.join(','));
+    return query.size ? `${path}?${query.toString()}` : path;
+  };
+  const changeScopes = (ids: string[]): void => {
+    dismiss('last-scope');
+    setQuery({ scopes: ids.join(','), projects: null, task_cursor: null, session_cursor: null });
+  };
+  const showHelp = () =>
+    notify(<ShortcutHelp single={mode === 'single'} />, { id: 'shortcuts', persistent: true });
+  const showSearch = (): void => {
+    if (route.path === '/search') {
+      boardRef.current?.querySelector<HTMLInputElement>('input[type="search"]')?.select();
+    } else navigate(filteredPath('/search'));
+  };
+  const wizard = needsScopeModeWizard(instance, settings);
   useEffect(() => {
+    if (wizard) return;
     return installShortcuts({
       onQuickAdd: () => {
         const field = boardRef.current?.querySelector<HTMLInputElement>('input[role="combobox"]');
         field?.focus();
       },
-      onTasks: () => navigate('/'),
-      onCalendar: () => navigate('/calendar'),
+      onTasks: () => navigate(filteredPath('/')),
+      onCalendar: () => navigate(filteredPath('/calendar')),
       onScope: (index) => {
+        if (!['/', '/board', '/calendar', '/informes'].includes(route.path)) return;
         const scope = scopes[index];
         if (scope === undefined) return;
+        if (mode === 'single') {
+          if (!activeScopeIds.includes(scope.id)) changeScopes([scope.id]);
+          return;
+        }
         const next = activeScopeIds.includes(scope.id)
           ? activeScopeIds.filter((id) => id !== scope.id)
           : [...activeScopeIds, scope.id];
@@ -320,20 +357,30 @@ function AppShell() {
           notify(t('nav.lastScope'), { id: 'last-scope' });
           return;
         }
-        dismiss('last-scope');
-        setQuery({ scopes: next.join(','), projects: null });
+        changeScopes(next);
       },
-      onDashboard: () => navigate('/dashboard'),
+      onDashboard: () => navigate(filteredPath('/dashboard')),
       onSettings: () => navigate('/settings'),
-      onSearch: () => navigate('/search'),
-      onHelp: () => notify(t('shortcuts.title'), { id: 'shortcuts' }),
+      onSearch: showSearch,
+      onHelp: showHelp,
       onPalette: () => setPaletteOpen((open) => !open),
       onEscape: () => {
         clearToasts();
         setPaletteOpen(false);
       },
     });
-  }, [navigate, scopes, activeScopeIds, setQuery, notify, dismiss, clearToasts]);
+  }, [
+    navigate,
+    scopes,
+    activeScopeIds,
+    setQuery,
+    notify,
+    dismiss,
+    clearToasts,
+    mode,
+    wizard,
+    route,
+  ]);
 
   /**
    * **La primera pregunta va abans que res, i abans que Ajustos.**
@@ -360,11 +407,40 @@ function AppShell() {
     navigate(`/informes?${query.toString()}`, { replace: true });
   }, [route.path, navigate]);
 
-  if (needsScopeModeWizard(instance, settings)) return <WelcomeScreen />;
+  if (wizard) return <WelcomeScreen />;
 
   // Ajustos no porta ni switch de vista ni chips d'àmbit (docs/02 §9), i per tant no
   // porta `TopBar`: es pinta sencera.
-  if (route.path === '/settings') return <SettingsScreen />;
+  const settingsScreen = route.path === '/settings';
+
+  const palette = paletteOpen ? (
+    <CommandPalette
+      destinations={[
+        { id: 'tasks', label: t('nav.tasks'), href: filteredPath('/') },
+        { id: 'calendar', label: t('nav.calendar'), href: filteredPath('/calendar') },
+        { id: 'reports', label: t('reports.title'), href: filteredPath('/informes') },
+        { id: 'dashboard', label: t('nav.dashboard'), href: filteredPath('/dashboard') },
+        { id: 'search', label: t('nav.search'), href: filteredPath('/search') },
+        { id: 'settings', label: t('nav.settings'), href: '/settings' },
+      ]}
+      onNavigate={navigate}
+      onOpenTask={(id) => {
+        if (settingsScreen) navigate(filteredPath('/'));
+        setOpenTask(id);
+      }}
+      onClose={() => setPaletteOpen(false)}
+    />
+  ) : null;
+  if (settingsScreen)
+    return (
+      <>
+        <SettingsScreen
+          scopeSettings={timeTracking.data?.data ?? []}
+          onScopeSettingsChanged={timeTracking.reload}
+        />
+        {palette}
+      </>
+    );
 
   const view =
     route.path === '/calendar' ? 'calendar' : route.path === '/informes' ? 'reports' : 'tasks';
@@ -413,21 +489,16 @@ function AppShell() {
       }}
     >
       <TopBar
-        view={view}
+        view={showsBoard || view !== 'tasks' ? view : null}
+        onSearch={showSearch}
+        onHelp={showHelp}
+        filteredPath={filteredPath}
         activeScopeIds={activeScopeIds}
         /**
          * Canviar d'àmbits **buida els projectes triats** (docs/02 §2): un projecte d'un
          * àmbit que s'acaba d'apagar filtraria el tauler sense que es vegi per què.
          */
-        onActiveScopesChange={(ids) => {
-          dismiss('last-scope');
-          setQuery({
-            scopes: ids.join(','),
-            projects: null,
-            task_cursor: null,
-            session_cursor: null,
-          });
-        }}
+        onActiveScopesChange={changeScopes}
         projectIds={projectIds}
         onProjectsChange={(ids) =>
           setQuery({
@@ -438,13 +509,20 @@ function AppShell() {
         }
         pinned={pinned.data ?? []}
         // Els projectes viuen amb els àmbits: s'hi va directament, no a la porta.
-        onNewProject={() => navigate('/settings?tab=scopes')}
-        onNewChecklist={() => navigate('/settings')}
+        onNewProject={() => {
+          const scope = activeScopeIds.length === 1 ? activeScopeIds[0] : undefined;
+          navigate(`/settings?tab=scopes&new_project=${scope ?? 'choose'}`);
+        }}
+        onNewChecklist={() => setNewChecklist(true)}
+        onOpenPinned={pinned.reloadInBackground}
         onScopeWarning={(message) => notify(message, { id: 'last-scope' })}
         aiEnabled={aiEnabled}
         aiBoardActive={aiBoard}
         attentionCount={attention.data?.count ?? 0}
         timeTracking={ambRegistre.length > 0}
+        clientScopes={(timeTracking.data?.data ?? [])
+          .filter((row) => row.project_noun === 'client')
+          .map((row) => row.scope_id)}
         projectNoun={noun}
         onToggleAiBoard={toggleAiBoard}
       />
@@ -470,7 +548,7 @@ function AppShell() {
           width: '100%',
           boxSizing: 'border-box',
           margin: '0 auto',
-          padding: '20px 28px calc(28px + env(safe-area-inset-bottom, 0px))',
+          padding: '20px var(--app-gutter) calc(28px + env(safe-area-inset-bottom, 0px))',
           /**
            * **El tauler omple la pantalla; la resta creix amb el contingut.**
            *
@@ -504,12 +582,15 @@ function AppShell() {
         <Suspense fallback={<p role="status">{t('state.loading')}</p>}>
           {list !== null ? (
             <ListScreen
+              key={list.id}
+              reloadKey={reloadKey}
+              onChanged={pinned.reload}
               checklistId={list.id!}
               onOpenTask={setOpenTask}
-              onBack={() => navigate('/')}
+              onBack={() => navigate(filteredPath('/'))}
             />
           ) : route.path === '/search' ? (
-            <SearchScreen onOpenTask={setOpenTask} />
+            <SearchScreen reloadKey={reloadKey} onOpenTask={setOpenTask} />
           ) : route.path === '/informes' ||
             route.path === '/registre' ||
             route.path === '/estadistiques' ? (
@@ -523,6 +604,8 @@ function AppShell() {
             />
           ) : route.path === '/dashboard' ? (
             <DashboardScreen
+              scopeSettings={timeTracking.data?.data ?? []}
+              reloadKey={reloadKey}
               onOpenTask={setOpenTask}
               onNewTask={() =>
                 setNewTask({
@@ -537,20 +620,32 @@ function AppShell() {
             />
           ) : view === 'calendar' ? (
             <CalendarScreen
+              scopeSettings={timeTracking.data?.data ?? []}
+              onListsChanged={pinned.reload}
+              projectIds={projectIds}
+              reloadKey={reloadKey}
               activeScopeIds={activeScopeIds}
               onOpenTask={setOpenTask}
               onNewTask={(dueDate) =>
-                setNewTask({ status: 'inbox', forAi: false, dueDate, scopeIds: activeScopeIds })
+                setNewTask({
+                  status: 'inbox',
+                  forAi: false,
+                  dueDate,
+                  scopeIds: activeScopeIds,
+                  projectIds,
+                })
               }
             />
           ) : (
             <BoardScreen
-              key={reloadKey}
+              scopeSettings={timeTracking.data?.data ?? []}
+              onListsChanged={pinned.reload}
+              reloadKey={reloadKey}
               activeScopeIds={activeScopeIds}
               projectIds={projectIds}
               onOpenTask={setOpenTask}
-              onNewTask={(status, forAi) =>
-                setNewTask({ status, forAi, scopeIds: activeScopeIds, projectIds })
+              onNewTask={(status, forAi, dueDate) =>
+                setNewTask({ status, forAi, dueDate, scopeIds: activeScopeIds, projectIds })
               }
               aiBoard={aiBoard}
               flip={flip}
@@ -560,21 +655,36 @@ function AppShell() {
       </main>
 
       <Suspense fallback={null}>
+        {newChecklist && (
+          <NewChecklistDialog
+            activeScopeIds={activeScopeIds}
+            projectIds={projectIds}
+            settings={timeTracking.data?.data ?? []}
+            onClose={() => setNewChecklist(false)}
+            onCreated={(id) => {
+              setNewChecklist(false);
+              setReloadKey((value) => value + 1);
+              navigate(filteredPath(`/lists/${id}`));
+            }}
+          />
+        )}
         {newTask === null ? null : (
           <TaskModal
+            scopeSettings={timeTracking.data?.data ?? []}
             create={newTask}
             onClose={() => setNewTask(null)}
             onChanged={() => setReloadKey((value) => value + 1)}
             onShare={setSharingTask}
             onOpenList={(checklistId) => {
               setNewTask(null);
-              navigate(`/lists/${checklistId}`);
+              navigate(filteredPath(`/lists/${checklistId}`));
             }}
           />
         )}
 
         {displayedTask === null ? null : (
           <TaskModal
+            scopeSettings={timeTracking.data?.data ?? []}
             key={displayedTask}
             taskId={displayedTask}
             onClose={() => {
@@ -585,7 +695,7 @@ function AppShell() {
             onShare={setSharingTask}
             onOpenList={(checklistId) => {
               setOpenTask(null);
-              navigate(`/lists/${checklistId}`);
+              navigate(filteredPath(`/lists/${checklistId}`));
             }}
           />
         )}
@@ -595,21 +705,7 @@ function AppShell() {
         <ShareTaskDialog taskId={sharingTask} onClose={() => setSharingTask(null)} />
       )}
 
-      {paletteOpen ? (
-        <CommandPalette
-          destinations={[
-            { id: 'tasks', label: t('nav.tasks'), href: '/' },
-            { id: 'calendar', label: t('nav.calendar'), href: '/calendar' },
-            { id: 'reports', label: t('reports.title'), href: '/informes' },
-            { id: 'dashboard', label: t('nav.dashboard'), href: '/dashboard' },
-            { id: 'search', label: t('nav.search'), href: '/search' },
-            { id: 'settings', label: t('nav.settings'), href: '/settings' },
-          ]}
-          onNavigate={navigate}
-          onOpenTask={setOpenTask}
-          onClose={() => setPaletteOpen(false)}
-        />
-      ) : null}
+      {palette}
     </div>
   );
 }

@@ -44,6 +44,7 @@ class QuickAddParityTest {
                 QuickAddScope(
                     id = scope["id"]!!.jsonPrimitive.content,
                     name = scope["name"]!!.jsonPrimitive.content,
+                    taskTypeRequired = scope["taskTypeRequired"]?.jsonPrimitive?.content == "true",
                     projects =
                         (scope["projects"] as? JsonArray ?: JsonArray(emptyList())).map {
                             val project = it.jsonObject
@@ -116,7 +117,8 @@ class QuickAddParityTest {
 
     @Test
     fun `els fixtures compartits passen tots`() {
-        val context = contextFrom(fixtures["context"]!!.jsonObject, emptyList())
+        val source = fixtures["context"]!!.jsonObject
+        val context = contextFrom(source, source["activeScopeIds"]!!.jsonArray.map { it.jsonPrimitive.content })
         val cases = fixtures["cases"]!!.jsonArray
 
         assertTrue(cases.size >= 20, "Hi ha d'haver casos de debò, i n'hi ha ${cases.size}.")
@@ -141,6 +143,18 @@ class QuickAddParityTest {
             val name = case["name"]!!.jsonPrimitive.content
             val input = case["input"]!!.jsonPrimitive.content
             check(name, parseQuickAdd(input, context), case["expect"]!!.jsonObject)
+        }
+    }
+
+    @Test
+    fun `desfer un xip ha de conservar la resta del text`() {
+        val context = contextFrom(fixtures["context"]!!.jsonObject, listOf("scope-feina"))
+        for (element in fixtures["revert"]!!.jsonArray) {
+            val row = element.jsonObject
+            val input = row["input"]!!.jsonPrimitive.content
+            val id = row["token"]!!.jsonPrimitive.content
+            val token = parseQuickAdd(input, context).tokens.single { it.id == id }
+            assertEquals(row["plain"]!!.jsonPrimitive.content, revertToken(input, token), input)
         }
     }
 

@@ -72,7 +72,30 @@ const task = await api('/api/v1/tasks', {
     due_time: '09:30',
     deadline: `${today}T17:00:00+01:00`,
     rrule: 'FREQ=WEEKLY',
-    checklists: [{ name: 'Release', items: [{ text: 'Check the workspace' }] }],
+    checklists: [
+      {
+        name: 'Release',
+        items: [{ text: 'Check the workspace' }, { text: 'Publish the changelog' }],
+      },
+    ],
+  },
+});
+const [checklist] = await api(`/api/v1/tasks/${task.id}/checklists`, { token: first.token });
+const calendar = await api('/api/v1/calendars', {
+  method: 'POST',
+  token: first.token,
+  body: { scope_id: first.scope, name: 'Day planner', kind: 'events', origin: 'local' },
+});
+await api('/api/v1/events', {
+  method: 'POST',
+  token: first.token,
+  body: {
+    calendar_id: calendar.id,
+    summary: 'Calendar inspection',
+    description: 'Inspection details',
+    location: 'Workshop',
+    starts_at: `${today}T12:00:00Z`,
+    ends_at: `${today}T13:00:00Z`,
   },
 });
 async function completedTasks(day, count, title) {
@@ -116,6 +139,17 @@ await api('/api/v1/tasks', {
   method: 'POST',
   token: second.token,
   body: { scope_id: second.scope, title: 'Secondary account fixture' },
+});
+
+const requiredType = await api('/api/v1/task-types', {
+  method: 'POST',
+  token: first.token,
+  body: { scope_id: first.scope, name: 'Site visit' },
+});
+await api(`/api/v1/scopes/${first.scope}/settings`, {
+  method: 'PATCH',
+  token: first.token,
+  body: { task_types_enabled: true, task_type_required: true },
 });
 
 const resource = `http://10.0.2.2:${new URL(origin).port}/mcp`;
@@ -175,10 +209,12 @@ process.stdout.write(
     password,
     scopeId: first.scope,
     teamScopeId: team.id,
+    requiredTypeId: requiredType.id,
     firstProjectId: firstProject.id,
     secondProjectId: secondProject.id,
     teamProjectId: teamProject.id,
     taskId: task.id,
+    checklistId: checklist.id,
     today,
     yesterday,
     doneTodayId,
